@@ -1,0 +1,54 @@
+> explicame clases en c++ donde las utilizaste y para qué
+
+
+  En el proyecto hay dos clases propias en C++ dentro de arduino/cava/src/CavaLib/ (además de usar la clase DHT de la librería externa del sensor y los struct de tipos). Están separadas en archivo de cabecera (.h, donde se declara la clase) e implementación (.cpp, donde se programan sus métodos):  
+
+  1. Clase ProtocoloSerial
+  • Declaración: arduino/cava/src/CavaLib/ProtocoloSerial.h:22-97
+  • Implementación: arduino/cava/src/CavaLib/ProtocoloSerial.cpp:8-156
+
+  Para qué se utiliza:
+  Encapsula toda la comunicación serie bidireccional entre Arduino y Processing para que el resto del programa no tenga que manipular Serial.read(), buffers ni cadenas manualmente.
+
+  • Atributos private (encapsulados):
+      • _buffer[SERIAL_BUFFER_SIZE] (64 bytes) y _indice: acumulan caracteres entrantes sin bloquear el loop() hasta encontrar \n.
+      • _contexto y punteros a función (_onLimites, _onAckAlarma, _onGetStatus, _onGetHist): guardan qué objeto y qué funciones llamar cuando llega un comando desde la PC.
+                                                                                             • Métodos public (interfaz hacia afuera):
+      • inicializar(uint32_t baudrate): abre el puerto con Serial.begin(baudrate).
+      • configurarCallbacks(...): registra los callbacks para SET_LIMITS, ACK_ALARM, GET_STATUS y GET_HIST.
+      • procesarEntrada(): lee bytes disponibles y cuando completa una línea llama al método privado interpretarLinea(...) (también responde PONG si recibe PING).
+      • enviarTelemetria(...), enviarEvento(...), enviarRegistroHistorico(...), enviarAckLimites(...): arman y envían las tramas hacia Processing (DATA,..., EVENT,..., HIST,..., ACK,LIMITS,...).
+
+  2. Clase CavaMonitor
+  
+  • Declaración: arduino/cava/src/CavaLib/CavaMonitor.h:11-124
+  • Implementación: arduino/cava/src/CavaLib/CavaMonitor.cpp:26-327
+  
+  Para qué se utiliza:
+  Es la clase controladora principal del sistema en Arduino. Coordina el sensor, la máquina de estados, los LEDs/buzzer, la RAM y la EEPROM.
+  
+  • Composición (una clase que contiene objetos de otras clases):
+      • DHT _dht; (arduino/cava/src/CavaLib/CavaMonitor.h:52): instancia de la librería DHT inicializada en la lista de inicialización del constructor como _dht(PIN_DHT, DHT11).
+      • ProtocoloSerial _protocolo; (arduino/cava/src/CavaLib/CavaMonitor.h:53): objeto propio para recibir comandos y enviar datos a la PC.
+  • Estado interno private:
+      • Máquina de estados: _estado (EstadoSistema) y _motivoAlarma (MotivoAlarma).
+      • Contenedor en RAM: arreglo circular _historialRam[MAX_HISTORIAL_RAM] (20 elementos de tipo LecturaAmbiental), junto con _indiceRam, _cantidadRam y _ultimaLectura.
+      • Temporización no bloqueante y actuadores: _ultimoMuestreoMs, _ultimoParpadeoMs, _estadoParpadeo, _alarmaSilenciada, _erroresConsecutivos.
+      • Métodos internos: cargarConfiguracionEeprom(), guardarConfiguracionEeprom(), registrarAlarmaEeprom(...), ejecutarCicloSensor(...), evaluarTransiciones(...), agregarLecturaRam(...), actualizarIndicadores(...) y escribirSalidas(...).
+  • Adaptadores static para callbacks:
+      • onLimitesCallback, onAckAlarmaCallback, onGetStatusCallback, onGetHistCallback (arduino/cava/src/CavaLib/CavaMonitor.cpp:313-327): como un método normal de clase recibe implícitamente this, se usan métodos static que reciben void* ctx, lo castean con static_cast<CavaMonitor*>(ctx) y llaman al método
+      correspondiente del objeto (establecerLimites, silenciarAlarma, enviarEstadoActual, enviarHistorialEeprom).
+  
+  3. Dónde se instancia y usa la clase principal
+  
+  • En arduino/cava/cava.ino:11-25 se crea una única instancia global:
+      • CavaMonitor cavaMonitor;
+      • En setup() se llama a cavaMonitor.inicializar();
+      • En loop() se llama continuamente a cavaMonitor.actualizar(millis());
+  
+  ──────
+  4. Qué pasa con CavaTypes.h
+  
+  En arduino/cava/src/CavaLib/CavaTypes.h:46-97 no hay class, sino enum (EstadoSistema, MotivoAlarma) y struct (LimitesAlarma, LecturaAmbiental, RegistroAlarmaEeprom) para representar los paquetes de datos puros que luego usan CavaMonitor y ProtocoloSerial (por ejemplo, para guardar en EEPROM y transmitir  
+  por Serial). En C++, la única diferencia técnica entre struct y class es que en struct los miembros son public por defecto, por eso se reserva struct para datos simples y class para objetos con estado encapsulado y comportamiento.
+

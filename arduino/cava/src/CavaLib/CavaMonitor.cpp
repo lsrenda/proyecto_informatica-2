@@ -1,0 +1,327 @@
+#include "CavaMonitor.h"
+#include <EEPROM.h>
+#include <math.h>
+
+namespace {
+/**
+ * @brief Calcula la dirección base en EEPROM para un índice del log de alarmas.
+ */
+int direccionRegistroEeprom(uint8_t indice) {
+    return (int)sizeof(LimitesAlarma) + ((int)indice * (int)sizeof(RegistroAlarmaEeprom));
+}
+
+/**
+ * @brief Confirma escritura en EEPROM en arquitecturas que lo requieran (ej. ESP32).
+ */
+void confirmarEeprom() {
+#ifdef ESP32
+    EEPROM.commit();
+#endif
+}
+} // namespace
+
+/**
+ * @brief Constructor que inicializa atributos y el objeto DHT11.
+ */
+CavaMonitor::CavaMonitor()
+    : _dht(PIN_DHT, DHT11),
+      _estado(ESTADO_INICIO),
+      _motivoAlarma(ALARMA_NINGUNA),
+      _indiceRam(0),
+      _cantidadRam(0),
+      _ultimoMuestreoMs(0),
+      _ultimoParpadeoMs(0),
+      _estadoParpadeo(false),
+      _alarmaSilenciada(false),
+      _erroresConsecutivos(0) {
+    _ultimaLectura = {0.0f, 0.0f, 0UL, (uint8_t)ESTADO_INICIO, (uint8_t)ALARMA_NINGUNA};
+}
+
+/**
+ * @brief Inicializa hardware, EEPROM, sensor DHT y protocolo de comunicación.
+ */
+void CavaMonitor::inicializar() {
+    pinMode(PIN_LED_VERDE, OUTPUT);
+    pinMode(PIN_LED_AMARILLO, OUTPUT);
+    pinMode(PIN_LED_ROJO, OUTPUT);
+    pinMode(PIN_BUZZER, OUTPUT);
+    pinMode(LED_BUILTIN, OUTPUT);
+
+    escribirSalidas(false, true, false, false);
+
+#ifdef ESP32
+    EEPROM.begin(512);
+#endif
+    cargarConfiguracionEeprom();
+
+    _dht.begin();
+    _protocolo.inicializar(9600);
+    _protocolo.configurarCallbacks(
+        this,
+        onLimitesCallback,
+        onAckAlarmaCallback,
+        onGetStatusCallback,
+        onGetHistCallback
+    );
+
+    _ultimoMuestreoMs = millis();
+    _ultimoParpadeoMs = _ultimoMuestreoMs;
+    _protocolo.enviarEvento("BOOT", "CAVA_INICIADA");
+}
+
+/**
+ * @brief Ciclo principal no bloqueante llamado desde loop().
+ */
+void CavaMonitor::actualizar(uint32_t ahoraMs) {
+    _protocolo.procesarEntrada();
+
+    if ((uint32_t)(ahoraMs - _ultimoMuestreoMs) >= INTERVALO_LECTURA_MS) {
+        _ultimoMuestreoMs = ahoraMs;
+        ejecutarCicloSensor(ahoraMs);
+    }
+
+    actualizarIndicadores(ahoraMs);
+}
+
+/**
+ * @brief Actualiza los umbrales de temperatura y humedad y los persiste en EEPROM.
+ */
+void CavaMonitor::establecerLimites(float tempMax, float humMax) {
+    if (tempMax < -10.0f || tempMax > 60.0f || humMax < 10.0f || humMax > 100.0f) {
+        _protocolo.enviarEvento("ERR", "LIMITES_FUERA_DE_RANGO");
+        return;
+    }
+
+    _limites.tempMax = tempMax;
+    _limites.humMax = humMax;
+    guardarConfiguracionEeprom();
+    _protocolo.enviarAckLimites(_limites.tempMax, _limites.humMax);
+
+    // Reevaluar inmediatamente si hay una lectura válida reciente.
+    if (_estado == ESTADO_MONITOREO || _estado == ESTADO_ALARMA) {
+        evaluarTransiciones(_ultimaLectura.temperatura, _ultimaLectura.humedad);
+    }
+}
+
+/**
+ * @brief Silencia la alarma acústica actual manteniendo la indicación visual.
+ */
+void CavaMonitor::silenciarAlarma() {
+    _alarmaSilenciada = true;
+    digitalWrite(PIN_BUZZER, LOW);
+    _protocolo.enviarEvento("ACK", "ALARMA_SILENCIADA");
+}
+
+/**
+ * @brief Transmite la última lectura y límites vigentes a Processing.
+ */
+void CavaMonitor::enviarEstadoActual() {
+    _protocolo.enviarTelemetria(_ultimaLectura, _limites);
+}
+
+/**
+ * @brief Lee el buffer circular de alarmas en EEPROM y lo envía ordenado por secuencia.
+ */
+void CavaMonitor::enviarHistorialEeprom() {
+    uint8_t totalGuardados = (_limites.totalAlarmas < MAX_REGISTROS_EEPROM)
+                                 ? (uint8_t)_limites.totalAlarmas
+                                 : MAX_REGISTROS_EEPROM;
+
+    if (totalGuardados == 0) {
+        _protocolo.enviarEvento("HIST_EMPTY", "SIN_REGISTROS");
+        return;
+    }
+
+    uint8_t inicio = (_limites.totalAlarmas >= MAX_REGISTROS_EEPROM)
+                         ? _limites.indiceSiguienteLog
+                         : 0;
+
+    for (uint8_t i = 0; i < totalGuardados; i++) {
+        uint8_t idx = (inicio + i) % MAX_REGISTROS_EEPROM;
+        RegistroAlarmaEeprom reg;
+        EEPROM.get(direccionRegistroEeprom(idx), reg);
+        _protocolo.enviarRegistroHistorico(reg);
+    }
+    _protocolo.enviarEvento("HIST_END", "FIN_HISTORIAL");
+}
+
+/**
+ * @brief Carga configuración previa desde EEPROM o inicializa valores de fábrica.
+ */
+void CavaMonitor::cargarConfiguracionEeprom() {
+    EEPROM.get(0, _limites);
+    if (_limites.magic != EEPROM_MAGIC ||
+        isnan(_limites.tempMax) ||
+        isnan(_limites.humMax) ||
+        _limites.indiceSiguienteLog >= MAX_REGISTROS_EEPROM) {
+        _limites.magic = EEPROM_MAGIC;
+        _limites.tempMax = TEMP_MAX_DEFAULT;
+        _limites.humMax = HUM_MAX_DEFAULT;
+        _limites.totalAlarmas = 0;
+        _limites.indiceSiguienteLog = 0;
+        guardarConfiguracionEeprom();
+    }
+}
+
+/**
+ * @brief Escribe la estructura de configuración en la dirección 0 de EEPROM.
+ */
+void CavaMonitor::guardarConfiguracionEeprom() {
+    EEPROM.put(0, _limites);
+    confirmarEeprom();
+}
+
+/**
+ * @brief Guarda un nuevo evento de alarma en EEPROM en modo append circular.
+ */
+void CavaMonitor::registrarAlarmaEeprom(float temperatura, float humedad, MotivoAlarma motivo) {
+    _limites.totalAlarmas++;
+
+    RegistroAlarmaEeprom reg;
+    reg.secuencia = _limites.totalAlarmas;
+    reg.tempDecimas = (int16_t)(temperatura * 10.0f);
+    reg.humDecimas = (int16_t)(humedad * 10.0f);
+    reg.motivo = (uint8_t)motivo;
+
+    EEPROM.put(direccionRegistroEeprom(_limites.indiceSiguienteLog), reg);
+    _limites.indiceSiguienteLog = (_limites.indiceSiguienteLog + 1) % MAX_REGISTROS_EEPROM;
+    guardarConfiguracionEeprom();
+}
+
+/**
+ * @brief Lee el sensor DHT11, actualiza RAM/FSM y envía telemetría por Serial.
+ */
+void CavaMonitor::ejecutarCicloSensor(uint32_t ahoraMs) {
+    digitalWrite(LED_BUILTIN, HIGH);
+
+    float humedad = _dht.readHumidity();
+    float temperatura = _dht.readTemperature();
+
+    if (isnan(humedad) || isnan(temperatura)) {
+        _erroresConsecutivos++;
+        if (_erroresConsecutivos >= MAX_ERRORES_SENSOR && _estado != ESTADO_ERROR_SENSOR) {
+            _estado = ESTADO_ERROR_SENSOR;
+            _motivoAlarma = ALARMA_NINGUNA;
+            _protocolo.enviarEvento("SENSOR_ERR", "FALLO_LECTURA_DHT11");
+        }
+        digitalWrite(LED_BUILTIN, LOW);
+        return;
+    }
+
+    _erroresConsecutivos = 0;
+    if (_estado == ESTADO_INICIO || _estado == ESTADO_ERROR_SENSOR) {
+        _estado = ESTADO_MONITOREO;
+        _protocolo.enviarEvento("STATE", "MONITOREO_ACTIVO");
+    }
+
+    evaluarTransiciones(temperatura, humedad);
+
+    _ultimaLectura.temperatura = temperatura;
+    _ultimaLectura.humedad = humedad;
+    _ultimaLectura.timestampMs = ahoraMs;
+    _ultimaLectura.estado = (uint8_t)_estado;
+    _ultimaLectura.motivoAlarma = (uint8_t)_motivoAlarma;
+
+    agregarLecturaRam(_ultimaLectura);
+    _protocolo.enviarTelemetria(_ultimaLectura, _limites);
+
+    digitalWrite(LED_BUILTIN, LOW);
+}
+
+/**
+ * @brief Determina el estado del sistema comparando mediciones contra los límites.
+ */
+void CavaMonitor::evaluarTransiciones(float temp, float hum) {
+    bool sobreTemp = temp > _limites.tempMax;
+    bool sobreHum = hum > _limites.humMax;
+
+    if (sobreTemp || sobreHum) {
+        MotivoAlarma nuevoMotivo = ALARMA_NINGUNA;
+        if (sobreTemp && sobreHum) {
+            nuevoMotivo = ALARMA_AMBAS;
+        } else if (sobreTemp) {
+            nuevoMotivo = ALARMA_TEMP_ALTA;
+        } else {
+            nuevoMotivo = ALARMA_HUM_ALTA;
+        }
+
+        if (_estado != ESTADO_ALARMA || _motivoAlarma != nuevoMotivo) {
+            _estado = ESTADO_ALARMA;
+            _motivoAlarma = nuevoMotivo;
+            _alarmaSilenciada = false;
+            registrarAlarmaEeprom(temp, hum, nuevoMotivo);
+            _protocolo.enviarEvento("ALARM_ON", "LIMITE_SUPERADO");
+        }
+    } else if (_estado == ESTADO_ALARMA) {
+        bool bajoHisteresis = (temp <= (_limites.tempMax - HISTERESIS_ALARMA)) &&
+                              (hum <= (_limites.humMax - HISTERESIS_ALARMA));
+        if (bajoHisteresis) {
+            _estado = ESTADO_MONITOREO;
+            _motivoAlarma = ALARMA_NINGUNA;
+            _alarmaSilenciada = false;
+            _protocolo.enviarEvento("ALARM_OFF", "VALORES_NORMALIZADOS");
+        }
+    }
+}
+
+/**
+ * @brief Inserta una lectura en el contenedor circular de memoria RAM.
+ */
+void CavaMonitor::agregarLecturaRam(const LecturaAmbiental& lectura) {
+    _historialRam[_indiceRam] = lectura;
+    _indiceRam = (_indiceRam + 1) % MAX_HISTORIAL_RAM;
+    if (_cantidadRam < MAX_HISTORIAL_RAM) {
+        _cantidadRam++;
+    }
+}
+
+/**
+ * @brief Controla los LEDs indicadores de estado y el actuador buzzer.
+ */
+void CavaMonitor::actualizarIndicadores(uint32_t ahoraMs) {
+    if ((uint32_t)(ahoraMs - _ultimoParpadeoMs) >= INTERVALO_PARPADEO_MS) {
+        _ultimoParpadeoMs = ahoraMs;
+        _estadoParpadeo = !_estadoParpadeo;
+    }
+
+    switch (_estado) {
+        case ESTADO_INICIO:
+            escribirSalidas(false, true, false, false);
+            break;
+        case ESTADO_MONITOREO:
+            escribirSalidas(true, false, false, false);
+            break;
+        case ESTADO_ALARMA:
+            escribirSalidas(false, false, _estadoParpadeo, _estadoParpadeo && !_alarmaSilenciada);
+            break;
+        case ESTADO_ERROR_SENSOR:
+            escribirSalidas(false, _estadoParpadeo, !_estadoParpadeo, false);
+            break;
+    }
+}
+
+/**
+ * @brief Aplica los niveles lógicos a los LEDs y al buzzer.
+ */
+void CavaMonitor::escribirSalidas(bool verde, bool amarillo, bool rojo, bool buzzer) {
+    digitalWrite(PIN_LED_VERDE, verde ? HIGH : LOW);
+    digitalWrite(PIN_LED_AMARILLO, amarillo ? HIGH : LOW);
+    digitalWrite(PIN_LED_ROJO, rojo ? HIGH : LOW);
+    digitalWrite(PIN_BUZZER, buzzer ? HIGH : LOW);
+}
+
+void CavaMonitor::onLimitesCallback(float tempMax, float humMax, void* ctx) {
+    static_cast<CavaMonitor*>(ctx)->establecerLimites(tempMax, humMax);
+}
+
+void CavaMonitor::onAckAlarmaCallback(void* ctx) {
+    static_cast<CavaMonitor*>(ctx)->silenciarAlarma();
+}
+
+void CavaMonitor::onGetStatusCallback(void* ctx) {
+    static_cast<CavaMonitor*>(ctx)->enviarEstadoActual();
+}
+
+void CavaMonitor::onGetHistCallback(void* ctx) {
+    static_cast<CavaMonitor*>(ctx)->enviarHistorialEeprom();
+}

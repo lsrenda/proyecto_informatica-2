@@ -1,0 +1,10 @@
+# Build & temporary artifacts
+*.class
+*.hex
+*.elf
+*.bin
+build/
+.DS_Store
+
+# Generated CSV runtime logs
+processing/cava/data/*.csv

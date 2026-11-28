@@ -1,0 +1,378 @@
+/**
+ * @file CavaLogic.pde
+ * @brief Lógica principal de la aplicación Processing:
+ * máquina de estados, contenedores en memoria, control de límites y protocolo serie.
+ */
+
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.Locale;
+
+/**
+ * Controlador de lógica de negocio, máquina de estados y protocolo serie.
+ */
+class CavaLogic {
+
+  public static final int MAX_LECTURAS_MEMORIA = 180;
+  public static final int MAX_ALARMAS_MEMORIA = 50;
+
+  private final IAlmacenamientoCava almacenamiento;
+  private final ICanalSerialCava canalSerial;
+  private final SimpleDateFormat formatoFecha = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US);
+
+  private final ArrayList<LecturaCava> lecturas;
+  private final ArrayList<AlarmaCava> alarmas;
+
+  private EstadoApp estadoApp;
+  private EstadoArduino estadoArduino;
+  private MotivoAlarma motivoActual;
+  private final LimitesCava limites;
+  private final LimitesCava limitesEditables;
+
+  private float temperaturaActual;
+  private float humedadActual;
+  private boolean hayLectura;
+  private String ultimoMensajeSistema;
+  private long ultimoTimestampSimMs;
+  private double faseSimulacion;
+
+  /**
+   * Inicializa la lógica recuperando los historiales previos en memoria.
+   * @param almacenamiento Implementación de persistencia en disco (append).
+   * @param canalSerial Adaptador de comunicación serie hacia Arduino.
+   */
+  CavaLogic(
+    IAlmacenamientoCava almacenamiento,
+    ICanalSerialCava canalSerial
+  ) {
+    this.almacenamiento = almacenamiento;
+    this.canalSerial = canalSerial;
+    this.lecturas = almacenamiento.cargarLecturas(MAX_LECTURAS_MEMORIA);
+    this.alarmas = almacenamiento.cargarAlarmas(MAX_ALARMAS_MEMORIA);
+
+    this.estadoApp = EstadoApp.DESCONECTADO;
+    this.estadoArduino = EstadoArduino.INICIO;
+    this.motivoActual = MotivoAlarma.NINGUNA;
+    this.limites = new LimitesCava(24.0f, 75.0f);
+    this.limitesEditables = new LimitesCava(24.0f, 75.0f);
+    this.ultimoMensajeSistema = "Listo. Historial recuperado (" + lecturas.size() + " lecturas, " + alarmas.size() + " alarmas).";
+    this.ultimoTimestampSimMs = 0;
+    this.faseSimulacion = 0.0;
+
+    if (!lecturas.isEmpty()) {
+      LecturaCava ultima = lecturas.get(lecturas.size() - 1);
+      this.temperaturaActual = ultima.temperatura;
+      this.humedadActual = ultima.humedad;
+      this.hayLectura = true;
+    }
+  }
+
+  /**
+   * Notifica a la máquina de estados el cambio de estado de conexión serie.
+   * @param conectado true si se abrió el puerto serie, false al desconectar.
+   * @param nombrePuerto Nombre del puerto serie utilizado.
+   */
+  public void onCambioConexionSerial(boolean conectado, String nombrePuerto) {
+    if (conectado) {
+      estadoApp = EstadoApp.MONITOREANDO;
+      ultimoMensajeSistema = "Conectado a " + nombrePuerto + ". Solicitando estado...";
+      canalSerial.enviarLinea("GET_STATUS");
+    } else {
+      estadoApp = EstadoApp.DESCONECTADO;
+      ultimoMensajeSistema = "Puerto serie desconectado.";
+    }
+  }
+
+  /**
+   * Activa o desactiva el modo de simulación local cuando no hay Arduino conectado.
+   */
+  public void alternarSimulacion() {
+    if (estadoApp == EstadoApp.MODO_SIMULACION) {
+      estadoApp = canalSerial.estaConectado()
+        ? EstadoApp.MONITOREANDO
+        : EstadoApp.DESCONECTADO;
+      motivoActual = MotivoAlarma.NINGUNA;
+      ultimoMensajeSistema = "Modo simulación desactivado.";
+    } else {
+      estadoApp = EstadoApp.MODO_SIMULACION;
+      ultimoTimestampSimMs = System.currentTimeMillis();
+      ultimoMensajeSistema = "Modo simulación activo (generando muestras cada 2s).";
+    }
+  }
+
+  /**
+   * Actualiza la simulación periódica si la aplicación está en MODO_SIMULACION.
+   * @param ahoraMs Tiempo actual del sistema en milisegundos.
+   */
+  public void actualizar(long ahoraMs) {
+    if (estadoApp != EstadoApp.MODO_SIMULACION) {
+      return;
+    }
+    if ((ahoraMs - ultimoTimestampSimMs) >= 2000L) {
+      ultimoTimestampSimMs = ahoraMs;
+      generarMuestraSimulada();
+    }
+  }
+
+  /**
+   * Procesa una línea recibida desde Arduino por el puerto serie.
+   * @param lineaRaw Cadena recibida terminada en salto de línea.
+   */
+  public void procesarTramaSerial(String lineaRaw) {
+    if (lineaRaw == null) {
+      return;
+    }
+    String linea = lineaRaw.trim();
+    if (linea.isEmpty()) {
+      return;
+    }
+
+    if (linea.startsWith("DATA,")) {
+      procesarTramaData(linea.substring(5));
+    } else if (linea.startsWith("ACK,LIMITS,")) {
+      procesarAckLimites(linea.substring(11));
+    } else if (linea.startsWith("EVENT,")) {
+      ultimoMensajeSistema = "Arduino: " + linea.substring(6).replace(',', ' ');
+      if (linea.contains("SENSOR_ERR")) {
+        estadoApp = EstadoApp.ERROR_SENSOR;
+      }
+    } else if (linea.startsWith("HIST,")) {
+      procesarTramaHistorialEeprom(linea.substring(5));
+    } else if (linea.equals("PONG")) {
+      ultimoMensajeSistema = "Comunicación bidireccional verificada (PONG).";
+    }
+  }
+
+  /**
+   * Ajusta los valores editables de límites en la interfaz sin enviarlos aún.
+   */
+  public void ajustarLimitesEditables(float deltaTemp, float deltaHum) {
+    limitesEditables.tempMax = clamp(round1(limitesEditables.tempMax + deltaTemp), 0.0f, 50.0f);
+    limitesEditables.humMax = clamp(round1(limitesEditables.humMax + deltaHum), 20.0f, 99.0f);
+  }
+
+  /**
+   * Establece un preset de límites editable.
+   */
+  public void aplicarPresetLimites(float tempMax, float humMax) {
+    limitesEditables.tempMax = tempMax;
+    limitesEditables.humMax = humMax;
+  }
+
+  /**
+   * Envía los límites editables al Arduino (o los aplica en simulación).
+   */
+  public void enviarLimitesAlArduino() {
+    if (canalSerial.estaConectado()) {
+      String cmd = String.format(
+        Locale.US,
+        "SET_LIMITS,%.1f,%.1f",
+        limitesEditables.tempMax,
+        limitesEditables.humMax
+      );
+      canalSerial.enviarLinea(cmd);
+      ultimoMensajeSistema = "Límites enviados al Arduino: " + limitesEditables.tempMax + "°C / " + limitesEditables.humMax + "%";
+    } else if (estadoApp == EstadoApp.MODO_SIMULACION) {
+      limites.tempMax = limitesEditables.tempMax;
+      limites.humMax = limitesEditables.humMax;
+      ultimoMensajeSistema = "Límites aplicados en simulación: " + limites.tempMax + "°C / " + limites.humMax + "%";
+    } else {
+      ultimoMensajeSistema = "Conectá un Arduino o activá Simulación para aplicar límites.";
+    }
+  }
+
+  /**
+   * Envía comando para silenciar el buzzer de alarma en el Arduino.
+   */
+  public void silenciarAlarma() {
+    if (canalSerial.estaConectado()) {
+      canalSerial.enviarLinea("ACK_ALARM");
+      ultimoMensajeSistema = "Comando ACK_ALARM enviado al Arduino.";
+    } else if (estadoApp == EstadoApp.MODO_SIMULACION) {
+      ultimoMensajeSistema = "Alarma reconocida en modo simulación.";
+    }
+  }
+
+  /**
+   * Solicita al Arduino los eventos de alarma persistidos en su EEPROM.
+   */
+  public void solicitarHistorialEeprom() {
+    if (canalSerial.estaConectado()) {
+      canalSerial.enviarLinea("GET_HIST");
+      ultimoMensajeSistema = "Solicitando historial EEPROM al Arduino...";
+    } else {
+      ultimoMensajeSistema = "Requiere conexión serie con Arduino.";
+    }
+  }
+
+  // ========================================================================
+  // Helpers internos
+  // ========================================================================
+
+  /**
+   * Decodifica una trama DATA recibida desde Arduino y registra la muestra.
+   */
+  private void procesarTramaData(String payload) {
+    String[] p = payload.split(",");
+    if (p.length < 6) {
+      return;
+    }
+    try {
+      float temp = Float.parseFloat(p[0]);
+      float hum = Float.parseFloat(p[1]);
+      EstadoArduino estArd = EstadoArduino.fromCodigo(Integer.parseInt(p[2]));
+      MotivoAlarma motivo = MotivoAlarma.fromCodigo(Integer.parseInt(p[3]));
+      float tMax = Float.parseFloat(p[4]);
+      float hMax = Float.parseFloat(p[5]);
+
+      limites.tempMax = tMax;
+      limites.humMax = hMax;
+      registrarMuestra(temp, hum, estArd, motivo, "ARDUINO");
+    } catch (NumberFormatException ignored) {
+      // Ignorar trama corrupta.
+    }
+  }
+
+  /**
+   * Procesa confirmación de límites recibida desde Arduino.
+   */
+  private void procesarAckLimites(String payload) {
+    String[] p = payload.split(",");
+    if (p.length < 2) {
+      return;
+    }
+    try {
+      limites.tempMax = Float.parseFloat(p[0]);
+      limites.humMax = Float.parseFloat(p[1]);
+      limitesEditables.tempMax = limites.tempMax;
+      limitesEditables.humMax = limites.humMax;
+      ultimoMensajeSistema = "Arduino confirmó límites: " + limites.tempMax + "°C / " + limites.humMax + "%";
+    } catch (NumberFormatException ignored) {
+    }
+  }
+
+  /**
+   * Procesa una entrada del historial circular almacenado en EEPROM.
+   */
+  private void procesarTramaHistorialEeprom(String payload) {
+    String[] p = payload.split(",");
+    if (p.length < 4) {
+      return;
+    }
+    try {
+      int seq = Integer.parseInt(p[0]);
+      float temp = Float.parseFloat(p[1]);
+      float hum = Float.parseFloat(p[2]);
+      MotivoAlarma motivo = MotivoAlarma.fromCodigo(Integer.parseInt(p[3]));
+      ultimoMensajeSistema = "EEPROM #" + seq + ": " + temp + "°C / " + hum + "% (" + motivo.getDescripcion() + ")";
+    } catch (NumberFormatException ignored) {
+    }
+  }
+
+  /**
+   * Genera una lectura simulada cuando la aplicación está en MODO_SIMULACION.
+   */
+  private void generarMuestraSimulada() {
+    faseSimulacion += 0.35;
+    float temp = round1(20.5f + 5.0f * (float)Math.sin(faseSimulacion));
+    float hum = round1(66.0f + 12.0f * (float)Math.cos(faseSimulacion * 0.7));
+
+    boolean sobreT = temp > limites.tempMax;
+    boolean sobreH = hum > limites.humMax;
+    MotivoAlarma motivo = MotivoAlarma.NINGUNA;
+    if (sobreT && sobreH) {
+      motivo = MotivoAlarma.AMBAS;
+    } else if (sobreT) {
+      motivo = MotivoAlarma.TEMP_ALTA;
+    } else if (sobreH) {
+      motivo = MotivoAlarma.HUM_ALTA;
+    }
+
+    EstadoArduino estSim = (motivo == MotivoAlarma.NINGUNA)
+      ? EstadoArduino.MONITOREO
+      : EstadoArduino.ALARMA;
+
+    registrarMuestra(temp, hum, estSim, motivo, "SIMULACION");
+  }
+
+  /**
+   * Registra una muestra en memoria y archivo CSV, evaluando transición de alarma.
+   */
+  private void registrarMuestra(
+    float temp,
+    float hum,
+    EstadoArduino estArd,
+    MotivoAlarma motivo,
+    String origen
+  ) {
+    String ahora = formatoFecha.format(new Date());
+    this.temperaturaActual = temp;
+    this.humedadActual = hum;
+    this.hayLectura = true;
+    this.estadoArduino = estArd;
+
+    boolean esNuevaAlarma = (motivo != MotivoAlarma.NINGUNA) && (motivo != this.motivoActual);
+    this.motivoActual = motivo;
+
+    if (estadoApp != EstadoApp.MODO_SIMULACION) {
+      if (estArd == EstadoArduino.ERROR_SENSOR) {
+        estadoApp = EstadoApp.ERROR_SENSOR;
+      } else if (motivo != MotivoAlarma.NINGUNA) {
+        estadoApp = EstadoApp.ALARMA_ACTIVA;
+      } else {
+        estadoApp = EstadoApp.MONITOREANDO;
+      }
+    }
+
+    LecturaCava lectura = new LecturaCava(ahora, temp, hum, estArd, motivo);
+    lecturas.add(lectura);
+    if (lecturas.size() > MAX_LECTURAS_MEMORIA) {
+      lecturas.remove(0);
+    }
+    almacenamiento.guardarLectura(lectura);
+
+    if (esNuevaAlarma) {
+      AlarmaCava alarma = new AlarmaCava(
+        ahora, temp, hum, limites.tempMax, limites.humMax, motivo, origen
+      );
+      alarmas.add(alarma);
+      if (alarmas.size() > MAX_ALARMAS_MEMORIA) {
+        alarmas.remove(0);
+      }
+      almacenamiento.guardarAlarma(alarma);
+      ultimoMensajeSistema = "ALARMA (" + motivo.getDescripcion() + ") registrada en CSV.";
+    }
+  }
+
+  /**
+   * Acota un valor flotante dentro del rango [min, max].
+   */
+  private float clamp(float v, float min, float max) {
+    return Math.max(min, Math.min(max, v));
+  }
+
+  /**
+   * Redondea un flotante a un decimal.
+   */
+  private float round1(float v) {
+    return Math.round(v * 10.0f) / 10.0f;
+  }
+
+  // ========================================================================
+  // Getters para la vista (CavaUI)
+  // ========================================================================
+
+  public EstadoApp getEstadoApp() { return estadoApp; }
+  public EstadoArduino getEstadoArduino() { return estadoArduino; }
+  public MotivoAlarma getMotivoActual() { return motivoActual; }
+  public LimitesCava getLimites() { return limites; }
+  public LimitesCava getLimitesEditables() { return limitesEditables; }
+  public float getTemperaturaActual() { return temperaturaActual; }
+  public float getHumedadActual() { return humedadActual; }
+  public boolean isHayLectura() { return hayLectura; }
+  public String getUltimoMensajeSistema() { return ultimoMensajeSistema; }
+  public ArrayList<LecturaCava> getLecturas() { return lecturas; }
+  public ArrayList<AlarmaCava> getAlarmas() { return alarmas; }
+  public boolean isAlarmaVisualActiva() { return motivoActual != MotivoAlarma.NINGUNA; }
+}

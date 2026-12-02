@@ -50,7 +50,7 @@ public:
 
 private:
     DHT _dht;
-    ProtocoloSerial _protocolo;// enpiezan con "_" para indicar que estan debajo de private y no acceso normal.
+    ProtocoloSerial _protocolo; // empiezan con "_" para indicar que están debajo de private y no acceso normal.
 
     EstadoSistema _estado;
     MotivoAlarma _motivoAlarma;
@@ -104,6 +104,12 @@ private:
      * @param lectura Estructura con la medición a guardar.
      */
     void agregarLecturaRam(const LecturaAmbiental& lectura);
+
+    /**
+     * @brief Calcula la tendencia térmica (°C/min) por mínimos cuadrados sobre _historialRam
+     *        y estima los minutos restantes hasta superar el límite de temperatura.
+     */
+    void evaluarTendenciaLineal();
 
     /**
      * @brief Actualiza los LEDs de estado y el buzzer según el estado actual de la FSM.

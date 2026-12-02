@@ -1,6 +1,37 @@
+/*
+ * ============================================================================
+ * TRABAJO PRÁCTICO N.º 9 - CÁLCULO NUMÉRICO APLICADO AL PROYECTO FINAL
+ * ============================================================================
+ * 1. PROBLEMA A RESOLVER:
+ *    El sistema original de la cava evalúa únicamente la lectura instantánea
+ *    del sensor DHT11 cada 2 segundos contra los umbrales máximos. Esto lo
+ *    hace vulnerable a saltos puntuales de cuantización del sensor e impide
+ *    saber con qué velocidad aumenta la temperatura ante una falla térmica o
+ *    apertura de puerta antes de que el límite sea superado.
+ *
+ * 2. MÉTODO SELECCIONADO Y FUNDAMENTO TEÓRICO:
+ *    Se aplica Regresión Lineal por Mínimos Cuadrados Ordinarios (OLS) sobre
+ *    las últimas N muestras (4 <= N <= 20) almacenadas en el arreglo circular
+ *    _historialRam. Se ajusta la recta T(t) = m*t + b minimizando la suma de
+ *    los residuos al cuadrado. La pendiente m representa la tasa de variación
+ *    térmica en °C/min y, cuando m > 0.1 °C/min, se extrapola linealmente
+ *    t_crit = (T_max - T_filtrada) / m para estimar los minutos restantes
+ *    hasta una condición de alarma.
+ *
+ * 3. CONCLUSIONES:
+ *    El algoritmo tiene complejidad O(N) con N <= 20, utiliza memoria local
+ *    constante sin asignación dinámica y reutiliza el arreglo circular
+ *    existente en CavaMonitor. De este modo, el microcontrolador incorpora
+ *    capacidad predictiva y filtrado de tendencia en tiempo real sin hardware
+ *    adicional.
+ * ============================================================================
+ */
+
 #include "CavaMonitor.h"
 #include <EEPROM.h>
 #include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
 
 namespace {
 /*
@@ -247,6 +278,7 @@ void CavaMonitor::ejecutarCicloSensor(uint32_t ahoraMs) {
     _ultimaLectura.motivoAlarma = (uint8_t)_motivoAlarma;
 
     agregarLecturaRam(_ultimaLectura);
+    evaluarTendenciaLineal();
     _protocolo.enviarTelemetria(_ultimaLectura, _limites);
 
     escribirLedActividad(false);
@@ -297,6 +329,65 @@ void CavaMonitor::agregarLecturaRam(const LecturaAmbiental& lectura) {
     if (_cantidadRam < MAX_HISTORIAL_RAM) {
         _cantidadRam++;
     }
+}
+
+/**
+ * @brief Regresión lineal por mínimos cuadrados (OLS) sobre el arreglo circular _historialRam.
+ */
+void CavaMonitor::evaluarTendenciaLineal() {
+    // Se requieren al menos 4 muestras para estimar una tendencia confiable
+    if (_cantidadRam < 4) {
+        return;
+    }
+
+    uint8_t inicio = (_cantidadRam < MAX_HISTORIAL_RAM) ? 0 : _indiceRam;
+    uint32_t t0Ms = _historialRam[inicio].timestampMs;
+
+    float sumT = 0.0f;
+    float sumT2 = 0.0f;
+    float sumY = 0.0f;
+    float sumTY = 0.0f;
+    float ultimoT = 0.0f;
+
+    // Recorrer el arreglo circular desde la muestra más antigua hasta la más reciente
+    for (uint8_t i = 0; i < _cantidadRam; i++) {
+        uint8_t idx = (inicio + i) % MAX_HISTORIAL_RAM;
+        float t = (float)(_historialRam[idx].timestampMs - t0Ms) / 60000.0f;
+        float y = _historialRam[idx].temperatura;
+
+        sumT += t;
+        sumT2 += t * t;
+        sumY += y;
+        sumTY += t * y;
+        ultimoT = t;
+    }
+
+    float n = (float)_cantidadRam;
+    float denom = (n * sumT2) - (sumT * sumT);
+    if (denom <= 1e-6f) {
+        return;
+    }
+
+    // Pendiente m (°C/min) y ordenada al origen b (°C)
+    float m = ((n * sumTY) - (sumT * sumY)) / denom;
+    float b = (sumY - (m * sumT)) / n;
+    float tempFiltrada = (m * ultimoT) + b;
+
+    // Formatear resultados para comprobar funcionamiento por Monitor Serie
+    char detalle[48];
+    char strPend[12];
+    char strMin[12];
+    dtostrf(m, 1, 2, strPend);
+
+    if (m > 0.1f && tempFiltrada < _limites.tempMax) {
+        float minRestantes = (_limites.tempMax - tempFiltrada) / m;
+        dtostrf(minRestantes, 1, 1, strMin);
+        snprintf(detalle, sizeof(detalle), "PEND=%sC/min;T_ALARMA=%smin", strPend, strMin);
+    } else {
+        snprintf(detalle, sizeof(detalle), "PEND=%sC/min;ESTABLE", strPend);
+    }
+
+    _protocolo.enviarEvento("TREND", detalle);
 }
 
 /**

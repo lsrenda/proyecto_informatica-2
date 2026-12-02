@@ -1,10 +1,9 @@
 ========================================================================
 HISTORIAL DE ALARMAS EXTRAÍDO DESDE MEMORIA EEPROM DE ARDUINO
 ========================================================================
-Fecha de extracción: 2026-12-02 03:48:24
-Cantidad de registros en EEPROM: 15
+Fecha de extracción: 2026-12-02 15:02:17
+Cantidad de registros en EEPROM: 16
 ------------------------------------------------------------------------
-Alarma #1 | Temperatura: 28.0 °C | Humedad: 43.0 % | Motivo: Temperatura superior al límite
 Alarma #2 | Temperatura: 28.9 °C | Humedad: 46.0 % | Motivo: Temperatura superior al límite
 Alarma #3 | Temperatura: 28.9 °C | Humedad: 46.0 % | Motivo: Temperatura superior al límite
 Alarma #4 | Temperatura: 29.3 °C | Humedad: 76.0 % | Motivo: Humedad superior al límite
@@ -19,4 +18,6 @@ Alarma #12 | Temperatura: 27.7 °C | Humedad: 85.0 % | Motivo: Humedad superior 
 Alarma #13 | Temperatura: 27.6 °C | Humedad: 81.0 % | Motivo: Humedad superior al límite
 Alarma #14 | Temperatura: 28.0 °C | Humedad: 80.0 % | Motivo: Humedad superior al límite
 Alarma #15 | Temperatura: 28.5 °C | Humedad: 88.0 % | Motivo: Humedad superior al límite
+Alarma #16 | Temperatura: 26.7 °C | Humedad: 81.0 % | Motivo: Humedad superior al límite
+Alarma #17 | Temperatura: 26.7 °C | Humedad: 76.0 % | Motivo: Humedad superior al límite
 ========================================================================

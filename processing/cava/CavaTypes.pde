@@ -19,6 +19,9 @@ enum EstadoApp {
 
   private final String etiqueta;
 
+  /**
+   * Construye el estado de la aplicación con su etiqueta visible.
+   */
   EstadoApp(String etiqueta) {
     this.etiqueta = etiqueta;
   }
@@ -43,6 +46,9 @@ enum EstadoArduino {
   private final int codigo;
   private final String nombre;
 
+  /**
+   * Construye un estado de Arduino asociado a su código serie y nombre.
+   */
   EstadoArduino(int codigo, String nombre) {
     this.codigo = codigo;
     this.nombre = nombre;
@@ -89,6 +95,9 @@ enum MotivoAlarma {
   private final int codigo;
   private final String descripcion;
 
+  /**
+   * Construye un motivo de alarma con código y descripción legible.
+   */
   MotivoAlarma(int codigo, String descripcion) {
     this.codigo = codigo;
     this.descripcion = descripcion;

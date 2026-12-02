@@ -133,7 +133,11 @@ class CavaLogic {
     } else if (linea.startsWith("ACK,LIMITS,")) {
       procesarAckLimites(linea.substring(11));
     } else if (linea.startsWith("EVENT,")) {
-      ultimoMensajeSistema = "Arduino: " + linea.substring(6).replace(',', ' ');
+      if (linea.equals("EVENT,HIST_END,FIN_HISTORIAL") && ultimoMensajeSistema.startsWith("EEPROM #")) {
+        ultimoMensajeSistema += " (fin historial EEPROM)";
+      } else {
+        ultimoMensajeSistema = "Arduino: " + linea.substring(6).replace(',', ' ');
+      }
       if (linea.contains("SENSOR_ERR")) {
         estadoApp = EstadoApp.ERROR_SENSOR;
       }
@@ -266,6 +270,7 @@ class CavaLogic {
       float hum = Float.parseFloat(p[2]);
       MotivoAlarma motivo = MotivoAlarma.fromCodigo(Integer.parseInt(p[3]));
       ultimoMensajeSistema = "EEPROM #" + seq + ": " + temp + "°C / " + hum + "% (" + motivo.getDescripcion() + ")";
+      println(ultimoMensajeSistema);
     } catch (NumberFormatException ignored) {
     }
   }
@@ -363,16 +368,28 @@ class CavaLogic {
   // Getters para la vista (CavaUI)
   // ========================================================================
 
+  /** @return Estado actual de la aplicación en Processing. */
   public EstadoApp getEstadoApp() { return estadoApp; }
+  /** @return Último estado reportado por el Arduino. */
   public EstadoArduino getEstadoArduino() { return estadoArduino; }
+  /** @return Motivo de alarma vigente. */
   public MotivoAlarma getMotivoActual() { return motivoActual; }
+  /** @return Límites de alarma aplicados actualmente. */
   public LimitesCava getLimites() { return limites; }
+  /** @return Límites en edición desde la interfaz gráfica. */
   public LimitesCava getLimitesEditables() { return limitesEditables; }
+  /** @return Última temperatura registrada en °C. */
   public float getTemperaturaActual() { return temperaturaActual; }
+  /** @return Última humedad ambiental registrada en %. */
   public float getHumedadActual() { return humedadActual; }
+  /** @return true si ya existe al menos una lectura disponible. */
   public boolean isHayLectura() { return hayLectura; }
+  /** @return Último mensaje de estado para la barra inferior. */
   public String getUltimoMensajeSistema() { return ultimoMensajeSistema; }
+  /** @return Colección en memoria de lecturas ambientales. */
   public ArrayList<LecturaCava> getLecturas() { return lecturas; }
+  /** @return Colección en memoria de eventos de alarma. */
   public ArrayList<AlarmaCava> getAlarmas() { return alarmas; }
+  /** @return true si hay una condición de alarma activa para mostrar alerta visual. */
   public boolean isAlarmaVisualActiva() { return motivoActual != MotivoAlarma.NINGUNA; }
 }

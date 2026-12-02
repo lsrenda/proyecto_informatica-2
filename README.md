@@ -37,7 +37,7 @@ proyectocava/
 | Buzzer (actuador) | `D11` | Alarma sonora intermitente (silenciable con `ACK_ALARM`) |
 | LED integrado | `LED_BUILTIN` (`D13`) | Pulso de actividad durante el muestreo |
 
-> **Nota:** Los pines y valores por defecto están centralizados en `arduino/cava/src/CavaLib/CavaTypes.h`.
+> **Nota:** Los pines y valores por defecto están centralizados en `arduino/cava/src/CavaLib/CavaTypes.h` (incluye reasignación automática de GPIOs seguros para `ESP32`). Ver el detalle completo de cableado y subida con `arduino-cli` en `instrucciones_cableado_y_subida.txt`.
 
 ## Protocolo Serial Bidireccional (`9600 bps`)
 

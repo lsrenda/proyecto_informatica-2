@@ -7,17 +7,21 @@
 // Configuración de hardware y temporización
 // ============================================================================
 
-/** Pin de datos del sensor DHT11 (compatible con dht_test.ino). */
+/** Pin de datos del sensor DHT11 y pines de LEDs/actuador según arquitectura. */
+#ifdef ESP32
+static const uint8_t PIN_DHT = 4;
+static const uint8_t PIN_LED_VERDE = 18;
+static const uint8_t PIN_LED_AMARILLO = 19;
+static const uint8_t PIN_LED_ROJO = 21;
+static const uint8_t PIN_BUZZER = 22;
+#else
 static const uint8_t PIN_DHT = 2;
-static const uint8_t TIPO_DHT = 11; // DHT11
-
-/** Pines de LEDs indicadores de estado. */
 static const uint8_t PIN_LED_VERDE = 8;
 static const uint8_t PIN_LED_AMARILLO = 9;
 static const uint8_t PIN_LED_ROJO = 10;
-
-/** Pin del actuador de alarma (buzzer activo/pasivo). */
 static const uint8_t PIN_BUZZER = 11;
+#endif
+static const uint8_t TIPO_DHT = 11; // DHT11
 
 /** Límites por defecto para conservación en cava. */
 static const float TEMP_MAX_DEFAULT = 24.0f;

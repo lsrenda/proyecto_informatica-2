@@ -18,6 +18,30 @@ void confirmarEeprom() {
     EEPROM.commit();
 #endif
 }
+
+/**
+ * @brief Configura el LED integrado de actividad si existe y no colisiona con PIN_DHT.
+ */
+void configurarLedActividad() {
+#ifdef LED_BUILTIN
+    if (LED_BUILTIN != PIN_DHT) {
+        pinMode(LED_BUILTIN, OUTPUT);
+    }
+#endif
+}
+
+/**
+ * @brief Enciende o apaga el LED integrado de actividad si está disponible.
+ */
+void escribirLedActividad(bool encendido) {
+#ifdef LED_BUILTIN
+    if (LED_BUILTIN != PIN_DHT) {
+        digitalWrite(LED_BUILTIN, encendido ? HIGH : LOW);
+    }
+#else
+    (void)encendido;
+#endif
+}
 } // namespace
 
 /**
@@ -45,7 +69,7 @@ void CavaMonitor::inicializar() {
     pinMode(PIN_LED_AMARILLO, OUTPUT);
     pinMode(PIN_LED_ROJO, OUTPUT);
     pinMode(PIN_BUZZER, OUTPUT);
-    pinMode(LED_BUILTIN, OUTPUT);
+    configurarLedActividad();
 
     escribirSalidas(false, true, false, false);
 
@@ -192,7 +216,7 @@ void CavaMonitor::registrarAlarmaEeprom(float temperatura, float humedad, Motivo
  * @brief Lee el sensor DHT11, actualiza RAM/FSM y envía telemetría por Serial.
  */
 void CavaMonitor::ejecutarCicloSensor(uint32_t ahoraMs) {
-    digitalWrite(LED_BUILTIN, HIGH);
+    escribirLedActividad(true);
 
     float humedad = _dht.readHumidity();
     float temperatura = _dht.readTemperature();
@@ -204,7 +228,7 @@ void CavaMonitor::ejecutarCicloSensor(uint32_t ahoraMs) {
             _motivoAlarma = ALARMA_NINGUNA;
             _protocolo.enviarEvento("SENSOR_ERR", "FALLO_LECTURA_DHT11");
         }
-        digitalWrite(LED_BUILTIN, LOW);
+        escribirLedActividad(false);
         return;
     }
 
@@ -225,7 +249,7 @@ void CavaMonitor::ejecutarCicloSensor(uint32_t ahoraMs) {
     agregarLecturaRam(_ultimaLectura);
     _protocolo.enviarTelemetria(_ultimaLectura, _limites);
 
-    digitalWrite(LED_BUILTIN, LOW);
+    escribirLedActividad(false);
 }
 
 /**
@@ -310,18 +334,30 @@ void CavaMonitor::escribirSalidas(bool verde, bool amarillo, bool rojo, bool buz
     digitalWrite(PIN_BUZZER, buzzer ? HIGH : LOW);
 }
 
+/**
+ * @brief Adaptador estático para actualizar límites desde ProtocoloSerial.
+ */
 void CavaMonitor::onLimitesCallback(float tempMax, float humMax, void* ctx) {
     static_cast<CavaMonitor*>(ctx)->establecerLimites(tempMax, humMax);
 }
 
+/**
+ * @brief Adaptador estático para silenciar la alarma desde ProtocoloSerial.
+ */
 void CavaMonitor::onAckAlarmaCallback(void* ctx) {
     static_cast<CavaMonitor*>(ctx)->silenciarAlarma();
 }
 
+/**
+ * @brief Adaptador estático para responder el estado actual por Serial.
+ */
 void CavaMonitor::onGetStatusCallback(void* ctx) {
     static_cast<CavaMonitor*>(ctx)->enviarEstadoActual();
 }
 
+/**
+ * @brief Adaptador estático para enviar el historial almacenado en EEPROM.
+ */
 void CavaMonitor::onGetHistCallback(void* ctx) {
     static_cast<CavaMonitor*>(ctx)->enviarHistorialEeprom();
 }

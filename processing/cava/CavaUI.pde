@@ -13,6 +13,9 @@ class BotonUI {
   String texto;
   color fondo;
 
+  /**
+   * Crea un botón rectangular con posición, dimensiones, etiqueta y color base.
+   */
   BotonUI(float x, float y, float w, float h, String texto, color fondo) {
     this.x = x;
     this.y = y;
@@ -135,6 +138,9 @@ class CavaUI {
     }
   }
 
+  /**
+   * Dibuja la barra superior con título, estados de FSM y botones de conexión.
+   */
   private void dibujarBarraSuperior(String puertoActual, boolean conectado) {
     fill(28, 31, 43);
     noStroke();
@@ -159,6 +165,9 @@ class CavaUI {
     btnHistEeprom.dibujar();
   }
 
+  /**
+   * Dibuja las tarjetas de temperatura/humedad actuales y el banner de alarma activa.
+   */
   private void dibujarTarjetasMedicion() {
     LimitesCava lim = logica.getLimites();
     boolean alarma = logica.isAlarmaVisualActiva();
@@ -196,6 +205,9 @@ class CavaUI {
     }
   }
 
+  /**
+   * Renderiza una tarjeta individual de medición ambiental con indicador visual de alarma.
+   */
   private void dibujarTarjetaSensor(
     float x, float y, float w, float h,
     String titulo, String valor, String subtitulo,
@@ -224,6 +236,9 @@ class CavaUI {
     text(subtitulo, x + 18, y + 94);
   }
 
+  /**
+   * Dibuja el panel izquierdo para ajustar y enviar límites de alarma al Arduino.
+   */
   private void dibujarPanelLimites() {
     fill(30, 34, 46);
     stroke(55, 62, 82);
@@ -252,6 +267,9 @@ class CavaUI {
     btnSilenciar.dibujar();
   }
 
+  /**
+   * Grafica la evolución histórica en memoria de temperatura, humedad y sus umbrales.
+   */
   private void dibujarGraficoHistorico() {
     float gx = 314;
     float gy = logica.isAlarmaVisualActiva() ? 144 : 90;
@@ -334,6 +352,9 @@ class CavaUI {
     endShape();
   }
 
+  /**
+   * Muestra los últimos eventos de alarma almacenados en memoria y CSV.
+   */
   private void dibujarPanelAlarmas() {
     float ax = 314;
     float ay = 434;
@@ -377,6 +398,9 @@ class CavaUI {
     }
   }
 
+  /**
+   * Dibuja la barra inferior con el último mensaje del sistema y la ruta de los CSV.
+   */
   private void dibujarBarraEstadoInferior() {
     fill(22, 24, 34);
     noStroke();
@@ -392,12 +416,18 @@ class CavaUI {
     text("CSV: processing/cava/data/lecturas_cava.csv y alarmas_cava.csv", width - 24, height - 20);
   }
 
+  /**
+   * Traza una línea horizontal punteada entre (x1, y1) y (x2, y2).
+   */
   private void dibujarLineaPunteada(float x1, float y1, float x2, float y2) {
     for (float x = x1; x < x2; x += 10) {
       line(x, y1, min(x + 5, x2), y2);
     }
   }
 
+  /**
+   * Recorta una cadena si supera maxLen caracteres para ajustarla al botón.
+   */
   private String acortarTexto(String s, int maxLen) {
     if (s == null) return "";
     return (s.length() <= maxLen) ? s : s.substring(0, maxLen - 2) + "..";

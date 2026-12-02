@@ -13,10 +13,10 @@ Los pines utilizados están definidos en:
 1. MATERIALES NECESARIOS
 --------------------------------------------------------------------------------
 - 1 placa Arduino Uno/Nano (5V) o ESP32 DevKit (3.3V)
-- 1 sensor DHT11 (módulo de 3 pines o sensor de 4 pines + resistencia 10 kOhm)
+- 1 sensor DHT11 (módulo de 3 pines)
 - 3 LEDs (1 Verde, 1 Amarillo, 1 Rojo)
 - 3 resistencias de 220 Ohm o 330 Ohm (una por cada LED)
-- 1 Buzzer activo (recomendado de 5V para Arduino o 3.3V para ESP32)
+- 1 Buzzer activo 
 - Protoboard y cables Dupont (macho-macho / macho-hembra)
 - Cable USB de datos para la placa
 
@@ -40,13 +40,6 @@ OPCIÓN A: ARDUINO UNO / NANO (Lógica 5V)
   Buzzer             Positivo (+)             D11             Alarma sonora
   Buzzer             Negativo (-)             GND             Masa común
   LED integrado      (Interno en placa)       D13 (BUILTIN)   Pulso de lectura
-
-  (*) Nota DHT11 de 4 pines (sin plaqueta):
-      Pin 1 (izq. mirando rejilla) -> 5V
-      Pin 2 (DATA)                 -> D2 + resistencia pull-up 10 kOhm a 5V
-      Pin 3 (NC)                   -> Sin conectar
-      Pin 4 (GND)                  -> GND
-      Si usás módulo de 3 pines (PCB azul/negra), ya incluye la pull-up.
 
 
 OPCIÓN B: ESP32 (ej. ESP32 DevKit v1 / WROOM-32 - Lógica 3.3V)

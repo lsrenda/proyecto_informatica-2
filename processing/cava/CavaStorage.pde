@@ -8,27 +8,32 @@
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.FileReader;
 import java.io.FileWriter;
 import java.io.IOException;
+import java.io.OutputStreamWriter;
 import java.io.PrintWriter;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Locale;
 
 /**
- * Gestor de persistencia CSV en modo append para lecturas y alarmas de la cava.
+ * Gestor de persistencia CSV en modo append y exportación TXT para la cava.
  */
 class CavaStorage implements IAlmacenamientoCava {
 
   private static final String CABECERA_LECTURAS = "fecha_hora,temperatura_c,humedad_pct,estado_arduino,motivo_alarma";
   private static final String CABECERA_ALARMAS = "fecha_hora,temperatura_c,humedad_pct,temp_limite_c,hum_limite_pct,motivo,origen";
+  private static final String NOMBRE_ARCHIVO_EEPROM_TXT = "historial_alarmas_eeprom.txt";
 
   private final File archivoLecturas;
   private final File archivoAlarmas;
+  private final File archivoHistorialEepromTxt;
 
   /**
-   * Crea el gestor de archivos CSV en la carpeta de datos indicada.
-   * @param carpetaDatos Directorio donde se guardarán lecturas_cava.csv y alarmas_cava.csv.
+   * Crea el gestor de archivos en la carpeta de datos indicada.
+   * @param carpetaDatos Directorio donde se guardarán los CSV y el TXT extraído de EEPROM.
    */
   CavaStorage(File carpetaDatos) {
     if (!carpetaDatos.exists()) {
@@ -36,6 +41,7 @@ class CavaStorage implements IAlmacenamientoCava {
     }
     this.archivoLecturas = new File(carpetaDatos, "lecturas_cava.csv");
     this.archivoAlarmas = new File(carpetaDatos, "alarmas_cava.csv");
+    this.archivoHistorialEepromTxt = new File(carpetaDatos, NOMBRE_ARCHIVO_EEPROM_TXT);
   }
 
   /**
@@ -162,6 +168,53 @@ class CavaStorage implements IAlmacenamientoCava {
       alarma.origen
     );
     appendLineaCsv(archivoAlarmas, CABECERA_ALARMAS, fila);
+  }
+
+  /**
+   * Guarda en un archivo .txt el historial de alarmas extraído desde la EEPROM del Arduino.
+   * @param registros Lista de alarmas recuperadas de la EEPROM.
+   * @param fechaExtraccion Fecha y hora en que se realizó la extracción desde Processing.
+   * @return true si el archivo se escribió correctamente, false ante error de E/S.
+   */
+  public boolean guardarHistorialEepromTxt(ArrayList<AlarmaEepromCava> registros, String fechaExtraccion) {
+    try (PrintWriter out = new PrintWriter(
+      new BufferedWriter(
+        new OutputStreamWriter(new FileOutputStream(archivoHistorialEepromTxt, false), StandardCharsets.UTF_8)
+      )
+    )) {
+      out.println("========================================================================");
+      out.println("HISTORIAL DE ALARMAS EXTRAÍDO DESDE MEMORIA EEPROM DE ARDUINO");
+      out.println("========================================================================");
+      out.println("Fecha de extracción: " + fechaExtraccion);
+      out.println("Cantidad de registros en EEPROM: " + registros.size());
+      out.println("------------------------------------------------------------------------");
+      if (registros.isEmpty()) {
+        out.println("No hay alarmas registradas en la memoria EEPROM del Arduino.");
+      } else {
+        for (AlarmaEepromCava reg : registros) {
+          out.println(String.format(
+            Locale.US,
+            "Alarma #%d | Temperatura: %.1f °C | Humedad: %.1f %% | Motivo: %s",
+            reg.secuencia,
+            reg.temperatura,
+            reg.humedad,
+            reg.motivo.getDescripcion()
+          ));
+        }
+      }
+      out.println("========================================================================");
+      return true;
+    } catch (IOException e) {
+      System.err.println("Error al guardar historial EEPROM en TXT (" + archivoHistorialEepromTxt.getName() + "): " + e.getMessage());
+      return false;
+    }
+  }
+
+  /**
+   * @return Nombre del archivo TXT donde se exporta el historial EEPROM.
+   */
+  public String getNombreArchivoHistorialEepromTxt() {
+    return NOMBRE_ARCHIVO_EEPROM_TXT;
   }
 
   /**

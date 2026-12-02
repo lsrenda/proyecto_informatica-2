@@ -5,52 +5,52 @@
 #include "CavaTypes.h"
 #include "ProtocoloSerial.h"
 
-/**
- * @brief Clase principal de control de la cava: sensores, actuadores, FSM y persistencia.
- */
+/*
+  Clase principal de control de la cava: sensor
+*/
 class CavaMonitor {
 public:
-    /**
-     * @brief Constructor del controlador de monitoreo ambiental.
-     */
+    /*
+    Constructor del controlador de monitoreo ambiental.
+    */
     CavaMonitor();
 
-    /**
-     * @brief Configura pines, sensor DHT, EEPROM, comunicación serie y estado inicial.
-     */
+    /*
+    Configura pines, sensor DHT, EEPROM, comunicación serie y estado inicial.
+    */
     void inicializar();
 
-    /**
-     * @brief Ejecuta un ciclo no bloqueante de la máquina de estados y actualiza indicadores.
-     * @param ahoraMs Marca de tiempo actual obtenida con millis().
-     */
+    /*
+    Ejecuta un ciclo no bloqueante de la máquina de estados y actualiza indicadores.
+     ahoraMs Marca de tiempo actual obtenida con millis().
+    */
     void actualizar(uint32_t ahoraMs);
 
-    /**
-     * @brief Actualiza los límites de alarma validando rangos físicos y los guarda en EEPROM.
-     * @param tempMax Nueva temperatura límite en grados Celsius.
-     * @param humMax Nueva humedad límite en porcentaje relativo.
-     */
+    /*
+    Actualiza los límites de alarma validando rangos físicos y los guarda en EEPROM.
+     tempMax Nueva temperatura límite en grados Celsius.
+     humMax Nueva humedad límite en porcentaje relativo.
+    */
     void establecerLimites(float tempMax, float humMax);
 
-    /**
-     * @brief Silencia el buzzer de alarma hasta que la condición remita o vuelva a dispararse.
-     */
+    /*
+     Silencia el buzzer de alarma hasta que la condición remita o vuelva a dispararse.
+    */
     void silenciarAlarma();
 
-    /**
-     * @brief Envía inmediatamente el estado y última lectura por puerto serie.
-     */
+    /*
+     Envía inmediatamente el estado y última lectura por puerto serie.
+    */
     void enviarEstadoActual();
 
-    /**
-     * @brief Recupera y envía por Serial los eventos de alarma guardados en EEPROM.
-     */
+    /*
+      Recupera y envía por Serial los eventos de alarma guardados en EEPROM.
+    */
     void enviarHistorialEeprom();
 
 private:
     DHT _dht;
-    ProtocoloSerial _protocolo;
+    ProtocoloSerial _protocolo;// enpiezan con "_" para indicar que estan debajo de private y no acceso normal.
 
     EstadoSistema _estado;
     MotivoAlarma _motivoAlarma;

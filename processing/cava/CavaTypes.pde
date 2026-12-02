@@ -213,13 +213,40 @@ class AlarmaCava {
 }
 
 /**
- * Contrato de almacenamiento persistente en archivos (recuperación + append).
+ * Registro de un evento de alarma recuperado desde la memoria EEPROM del Arduino.
+ */
+class AlarmaEepromCava {
+  public final int secuencia;
+  public final float temperatura;
+  public final float humedad;
+  public final MotivoAlarma motivo;
+
+  /**
+   * Construye un registro inmutable de alarma almacenada en EEPROM.
+   */
+  AlarmaEepromCava(
+    int secuencia,
+    float temperatura,
+    float humedad,
+    MotivoAlarma motivo
+  ) {
+    this.secuencia = secuencia;
+    this.temperatura = temperatura;
+    this.humedad = humedad;
+    this.motivo = motivo;
+  }
+}
+
+/**
+ * Contrato de almacenamiento persistente en archivos (recuperación + append + exportación TXT).
  */
 interface IAlmacenamientoCava {
   ArrayList<LecturaCava> cargarLecturas(int maxRegistros);
   ArrayList<AlarmaCava> cargarAlarmas(int maxRegistros);
   void guardarLectura(LecturaCava lectura);
   void guardarAlarma(AlarmaCava alarma);
+  boolean guardarHistorialEepromTxt(ArrayList<AlarmaEepromCava> registros, String fechaExtraccion);
+  String getNombreArchivoHistorialEepromTxt();
 }
 
 /**

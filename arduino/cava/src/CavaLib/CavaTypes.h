@@ -24,7 +24,7 @@ static const uint8_t PIN_BUZZER = 11;
 static const uint8_t TIPO_DHT = 11; // DHT11
 
 /** Límites por defecto para conservación en cava. */
-static const float TEMP_MAX_DEFAULT = 24.0f;
+static const float TEMP_MAX_DEFAULT = 35.0f;
 static const float HUM_MAX_DEFAULT = 75.0f;
 static const float HISTERESIS_ALARMA = 0.5f;
 

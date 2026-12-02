@@ -77,10 +77,10 @@ class CavaUI {
   CavaUI(CavaLogic logica) {
     this.logica = logica;
 
-    btnPuerto = new BotonUI(520, 18, 175, 34, "Puerto: ...", color(48, 54, 70));
-    btnConectar = new BotonUI(705, 18, 115, 34, "Conectar", color(46, 125, 91));
-    btnSimulacion = new BotonUI(830, 18, 130, 34, "Simulación (S)", color(92, 74, 145));
-    btnHistEeprom = new BotonUI(970, 18, 125, 34, "Leer EEPROM", color(64, 72, 92));
+    btnPuerto = new BotonUI(520, 18, 170, 34, "Puerto: ...", color(48, 54, 70));
+    btnConectar = new BotonUI(700, 18, 115, 34, "Conectar", color(46, 125, 91));
+    btnSimulacion = new BotonUI(825, 18, 130, 34, "Simulación (S)", color(92, 74, 145));
+    btnHistEeprom = new BotonUI(965, 18, 135, 34, "EEPROM -> .txt", color(64, 72, 92));
 
     btnTempMenos = new BotonUI(52, 412, 42, 32, "-0.5", color(60, 66, 84));
     btnTempMas = new BotonUI(205, 412, 42, 32, "+0.5", color(60, 66, 84));
@@ -88,7 +88,7 @@ class CavaUI {
     btnHumMas = new BotonUI(205, 462, 42, 32, "+1.0", color(60, 66, 84));
 
     btnPresetCava = new BotonUI(36, 512, 118, 30, "Cava 16°C/70%", color(55, 65, 85));
-    btnPresetPrueba = new BotonUI(164, 512, 118, 30, "Test 24°C/75%", color(55, 65, 85));
+    btnPresetPrueba = new BotonUI(164, 512, 118, 30, "Prueba 24°C/75%", color(55, 65, 85));
     btnEnviarLimites = new BotonUI(36, 554, 246, 38, "Enviar Límites a Arduino", color(142, 44, 78));
     btnSilenciar = new BotonUI(36, 604, 246, 36, "Silenciar Alarma (ACK)", color(178, 92, 32));
   }
@@ -413,7 +413,7 @@ class CavaUI {
 
     fill(120, 130, 150);
     textAlign(RIGHT, CENTER);
-    text("CSV: processing/cava/data/lecturas_cava.csv y alarmas_cava.csv", width - 24, height - 20);
+    text("Archivos data/: *.csv y historial_alarmas_eeprom.txt", width - 24, height - 20);
   }
 
   /**

@@ -3,15 +3,15 @@
 #include <math.h>
 
 namespace {
-/**
- * @brief Calcula la dirección base en EEPROM para un índice del log de alarmas.
+/*
+ Calcula la dirección base en EEPROM para un índice del log de alarmas.
  */
 int direccionRegistroEeprom(uint8_t indice) {
     return (int)sizeof(LimitesAlarma) + ((int)indice * (int)sizeof(RegistroAlarmaEeprom));
 }
 
-/**
- * @brief Confirma escritura en EEPROM en arquitecturas que lo requieran (ej. ESP32).
+/*
+ Confirma escritura en EEPROM en arquitecturas que lo requieran (ej. ESP32).
  */
 void confirmarEeprom() {
 #ifdef ESP32
@@ -19,8 +19,8 @@ void confirmarEeprom() {
 #endif
 }
 
-/**
- * @brief Configura el LED integrado de actividad si existe y no colisiona con PIN_DHT.
+/*
+ Configura el LED integrado de actividad si existe y no colisiona con PIN_DHT.
  */
 void configurarLedActividad() {
 #ifdef LED_BUILTIN
@@ -30,8 +30,8 @@ void configurarLedActividad() {
 #endif
 }
 
-/**
- * @brief Enciende o apaga el LED integrado de actividad si está disponible.
+/*
+ Enciende o apaga el LED integrado de actividad si está disponible.
  */
 void escribirLedActividad(bool encendido) {
 #ifdef LED_BUILTIN
@@ -203,8 +203,8 @@ void CavaMonitor::registrarAlarmaEeprom(float temperatura, float humedad, Motivo
 
     RegistroAlarmaEeprom reg;
     reg.secuencia = _limites.totalAlarmas;
-    reg.tempDecimas = (int16_t)(temperatura * 10.0f);
-    reg.humDecimas = (int16_t)(humedad * 10.0f);
+    reg.tempDecimas = (int16_t)round(temperatura * 10.0f);
+    reg.humDecimas = (int16_t)round(humedad * 10.0f);
     reg.motivo = (uint8_t)motivo;
 
     EEPROM.put(direccionRegistroEeprom(_limites.indiceSiguienteLog), reg);

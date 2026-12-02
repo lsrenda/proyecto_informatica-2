@@ -1,0 +1,22 @@
+========================================================================
+HISTORIAL DE ALARMAS EXTRAÍDO DESDE MEMORIA EEPROM DE ARDUINO
+========================================================================
+Fecha de extracción: 2026-12-02 03:48:24
+Cantidad de registros en EEPROM: 15
+------------------------------------------------------------------------
+Alarma #1 | Temperatura: 28.0 °C | Humedad: 43.0 % | Motivo: Temperatura superior al límite
+Alarma #2 | Temperatura: 28.9 °C | Humedad: 46.0 % | Motivo: Temperatura superior al límite
+Alarma #3 | Temperatura: 28.9 °C | Humedad: 46.0 % | Motivo: Temperatura superior al límite
+Alarma #4 | Temperatura: 29.3 °C | Humedad: 76.0 % | Motivo: Humedad superior al límite
+Alarma #5 | Temperatura: 29.3 °C | Humedad: 80.0 % | Motivo: Humedad superior al límite
+Alarma #6 | Temperatura: 29.8 °C | Humedad: 76.0 % | Motivo: Humedad superior al límite
+Alarma #7 | Temperatura: 30.2 °C | Humedad: 78.0 % | Motivo: Humedad superior al límite
+Alarma #8 | Temperatura: 30.2 °C | Humedad: 77.0 % | Motivo: Humedad superior al límite
+Alarma #9 | Temperatura: 30.2 °C | Humedad: 79.0 % | Motivo: Humedad superior al límite
+Alarma #10 | Temperatura: 30.2 °C | Humedad: 77.0 % | Motivo: Humedad superior al límite
+Alarma #11 | Temperatura: 30.2 °C | Humedad: 84.0 % | Motivo: Humedad superior al límite
+Alarma #12 | Temperatura: 27.7 °C | Humedad: 85.0 % | Motivo: Humedad superior al límite
+Alarma #13 | Temperatura: 27.6 °C | Humedad: 81.0 % | Motivo: Humedad superior al límite
+Alarma #14 | Temperatura: 28.0 °C | Humedad: 80.0 % | Motivo: Humedad superior al límite
+Alarma #15 | Temperatura: 28.5 °C | Humedad: 88.0 % | Motivo: Humedad superior al límite
+========================================================================

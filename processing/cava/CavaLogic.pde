@@ -23,6 +23,7 @@ class CavaLogic {
 
   private final ArrayList<LecturaCava> lecturas;
   private final ArrayList<AlarmaCava> alarmas;
+  private final ArrayList<AlarmaEepromCava> bufferHistorialEeprom;
 
   private EstadoApp estadoApp;
   private EstadoArduino estadoArduino;
@@ -33,13 +34,14 @@ class CavaLogic {
   private float temperaturaActual;
   private float humedadActual;
   private boolean hayLectura;
+  private boolean extrayendoHistorialEeprom;
   private String ultimoMensajeSistema;
   private long ultimoTimestampSimMs;
   private double faseSimulacion;
 
   /**
    * Inicializa la lógica recuperando los historiales previos en memoria.
-   * @param almacenamiento Implementación de persistencia en disco (append).
+   * @param almacenamiento Implementación de persistencia en disco (append y TXT).
    * @param canalSerial Adaptador de comunicación serie hacia Arduino.
    */
   CavaLogic(
@@ -50,12 +52,14 @@ class CavaLogic {
     this.canalSerial = canalSerial;
     this.lecturas = almacenamiento.cargarLecturas(MAX_LECTURAS_MEMORIA);
     this.alarmas = almacenamiento.cargarAlarmas(MAX_ALARMAS_MEMORIA);
+    this.bufferHistorialEeprom = new ArrayList<AlarmaEepromCava>();
 
     this.estadoApp = EstadoApp.DESCONECTADO;
     this.estadoArduino = EstadoArduino.INICIO;
     this.motivoActual = MotivoAlarma.NINGUNA;
     this.limites = new LimitesCava(24.0f, 75.0f);
     this.limitesEditables = new LimitesCava(24.0f, 75.0f);
+    this.extrayendoHistorialEeprom = false;
     this.ultimoMensajeSistema = "Listo. Historial recuperado (" + lecturas.size() + " lecturas, " + alarmas.size() + " alarmas).";
     this.ultimoTimestampSimMs = 0;
     this.faseSimulacion = 0.0;
@@ -133,14 +137,7 @@ class CavaLogic {
     } else if (linea.startsWith("ACK,LIMITS,")) {
       procesarAckLimites(linea.substring(11));
     } else if (linea.startsWith("EVENT,")) {
-      if (linea.equals("EVENT,HIST_END,FIN_HISTORIAL") && ultimoMensajeSistema.startsWith("EEPROM #")) {
-        ultimoMensajeSistema += " (fin historial EEPROM)";
-      } else {
-        ultimoMensajeSistema = "Arduino: " + linea.substring(6).replace(',', ' ');
-      }
-      if (linea.contains("SENSOR_ERR")) {
-        estadoApp = EstadoApp.ERROR_SENSOR;
-      }
+      procesarTramaEvento(linea.substring(6));
     } else if (linea.startsWith("HIST,")) {
       procesarTramaHistorialEeprom(linea.substring(5));
     } else if (linea.equals("PONG")) {
@@ -192,21 +189,23 @@ class CavaLogic {
   public void silenciarAlarma() {
     if (canalSerial.estaConectado()) {
       canalSerial.enviarLinea("ACK_ALARM");
-      ultimoMensajeSistema = "Comando ACK_ALARM enviado al Arduino.";
+      ultimoMensajeSistema = "Solicitud para silenciar alarma enviada al Arduino.";
     } else if (estadoApp == EstadoApp.MODO_SIMULACION) {
       ultimoMensajeSistema = "Alarma reconocida en modo simulación.";
     }
   }
 
   /**
-   * Solicita al Arduino los eventos de alarma persistidos en su EEPROM.
+   * Solicita al Arduino los eventos de alarma persistidos en su EEPROM para guardarlos en TXT.
    */
   public void solicitarHistorialEeprom() {
     if (canalSerial.estaConectado()) {
+      bufferHistorialEeprom.clear();
+      extrayendoHistorialEeprom = true;
       canalSerial.enviarLinea("GET_HIST");
-      ultimoMensajeSistema = "Solicitando historial EEPROM al Arduino...";
+      ultimoMensajeSistema = "Solicitando historial de alarmas en EEPROM al Arduino...";
     } else {
-      ultimoMensajeSistema = "Requiere conexión serie con Arduino.";
+      ultimoMensajeSistema = "Requiere conexión serie con Arduino para extraer la EEPROM.";
     }
   }
 
@@ -257,6 +256,60 @@ class CavaLogic {
   }
 
   /**
+   * Procesa un evento recibido desde Arduino y exporta el TXT al finalizar la extracción EEPROM.
+   */
+  private void procesarTramaEvento(String payload) {
+    String[] p = payload.split(",", 2);
+    String codigo = p[0];
+    String detalle = (p.length > 1) ? p[1] : "";
+
+    if (codigo.equals("HIST_END")) {
+      finalizarExtraccionEepromTxt(false);
+    } else if (codigo.equals("HIST_EMPTY")) {
+      bufferHistorialEeprom.clear();
+      finalizarExtraccionEepromTxt(true);
+    } else if (codigo.equals("BOOT")) {
+      ultimoMensajeSistema = "Arduino iniciado correctamente.";
+    } else if (codigo.equals("STATE")) {
+      ultimoMensajeSistema = "Arduino en estado: " + detalle.replace('_', ' ');
+    } else if (codigo.equals("ALARM_ON")) {
+      ultimoMensajeSistema = "Arduino: alarma activada (límite superado).";
+    } else if (codigo.equals("ALARM_OFF")) {
+      ultimoMensajeSistema = "Arduino: alarma normalizada.";
+    } else if (codigo.equals("ACK")) {
+      ultimoMensajeSistema = "Arduino: alarma acústica silenciada.";
+    } else if (codigo.equals("SENSOR_ERR")) {
+      estadoApp = EstadoApp.ERROR_SENSOR;
+      ultimoMensajeSistema = "Error de lectura en el sensor DHT11 del Arduino.";
+    } else if (codigo.equals("ERR")) {
+      ultimoMensajeSistema = "Error reportado por Arduino: " + detalle.replace('_', ' ');
+    } else {
+      ultimoMensajeSistema = "Evento Arduino (" + codigo + "): " + detalle.replace('_', ' ');
+    }
+  }
+
+  /**
+   * Guarda en archivo TXT los registros extraídos desde la EEPROM del Arduino.
+   */
+  private void finalizarExtraccionEepromTxt(boolean vacio) {
+    extrayendoHistorialEeprom = false;
+    String ahora = formatoFecha.format(new Date());
+    boolean ok = almacenamiento.guardarHistorialEepromTxt(bufferHistorialEeprom, ahora);
+    String nombreTxt = almacenamiento.getNombreArchivoHistorialEepromTxt();
+
+    if (ok) {
+      if (vacio || bufferHistorialEeprom.isEmpty()) {
+        ultimoMensajeSistema = "EEPROM sin alarmas registradas. Reporte guardado en " + nombreTxt + ".";
+      } else {
+        ultimoMensajeSistema = "Historial EEPROM guardado en " + nombreTxt + " (" + bufferHistorialEeprom.size() + " alarmas).";
+      }
+      println(ultimoMensajeSistema);
+    } else {
+      ultimoMensajeSistema = "Error al guardar el historial EEPROM en " + nombreTxt + ".";
+    }
+  }
+
+  /**
    * Procesa una entrada del historial circular almacenado en EEPROM.
    */
   private void procesarTramaHistorialEeprom(String payload) {
@@ -269,6 +322,11 @@ class CavaLogic {
       float temp = Float.parseFloat(p[1]);
       float hum = Float.parseFloat(p[2]);
       MotivoAlarma motivo = MotivoAlarma.fromCodigo(Integer.parseInt(p[3]));
+      if (!extrayendoHistorialEeprom) {
+        bufferHistorialEeprom.clear();
+        extrayendoHistorialEeprom = true;
+      }
+      bufferHistorialEeprom.add(new AlarmaEepromCava(seq, temp, hum, motivo));
       ultimoMensajeSistema = "EEPROM #" + seq + ": " + temp + "°C / " + hum + "% (" + motivo.getDescripcion() + ")";
       println(ultimoMensajeSistema);
     } catch (NumberFormatException ignored) {

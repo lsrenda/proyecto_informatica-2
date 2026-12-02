@@ -62,7 +62,7 @@ proyectocava/
 
 ## Persistencia de Datos (Modo Append)
 
-- **Processing:** guarda cada lectura en `processing/cava/data/lecturas_cava.csv` y cada evento de alarma en `processing/cava/data/alarmas_cava.csv` en modo `append`, recuperando el historial previo al iniciar la aplicación.
+- **Processing:** guarda cada lectura en `processing/cava/data/lecturas_cava.csv` y cada evento de alarma en `processing/cava/data/alarmas_cava.csv` en modo `append`, recuperando el historial previo al iniciar la aplicación. Además, el botón **EEPROM -> .txt** solicita las alarmas persistidas en la EEPROM del Arduino (`GET_HIST`) y las exporta a `processing/cava/data/historial_alarmas_eeprom.txt`.
 - **Arduino:** persiste los límites de alarma y un historial circular de las últimas 16 alarmas en la `EEPROM` interna.
 
 ## Compilación y Ejecución

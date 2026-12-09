@@ -3,64 +3,71 @@
 
 #include <DHT.h>
 #include "CavaTypes.h"
+#include "DisplayOled.h"
+#include "ListaLecturas.h"
 #include "ProtocoloSerial.h"
 
-/*
-  Clase principal de control de la cava: sensor
-*/
+/**
+ * @brief Clase principal de control ambiental para la cava (ESP32 + OLED / Arduino).
+ *
+ * Coordina la lectura del sensor DHT11, la máquina de estados, el historial en
+ * lista enlazada en RAM, la persistencia en EEPROM, los LEDs/buzzer, el display
+ * OLED y la comunicación bidireccional con Processing.
+ */
 class CavaMonitor {
 public:
-    /*
-    Constructor del controlador de monitoreo ambiental.
-    */
+    /**
+     * @brief Constructor del controlador de monitoreo ambiental.
+     */
     CavaMonitor();
 
-    /*
-    Configura pines, sensor DHT, EEPROM, comunicación serie y estado inicial.
-    */
+    /**
+     * @brief Configura pines, display OLED, sensor DHT11, EEPROM, Serial y estado inicial.
+     */
     void inicializar();
 
-    /*
-    Ejecuta un ciclo no bloqueante de la máquina de estados y actualiza indicadores.
-     ahoraMs Marca de tiempo actual obtenida con millis().
-    */
+    /**
+     * @brief Ejecuta un ciclo no bloqueante de la máquina de estados y actualiza indicadores.
+     * @param ahoraMs Marca de tiempo actual obtenida con millis().
+     */
     void actualizar(uint32_t ahoraMs);
 
-    /*
-    Actualiza los límites de alarma validando rangos físicos y los guarda en EEPROM.
-     tempMax Nueva temperatura límite en grados Celsius.
-     humMax Nueva humedad límite en porcentaje relativo.
-    */
+    /**
+     * @brief Actualiza los límites de alarma validando rangos físicos y los guarda en EEPROM.
+     * @param tempMax Nueva temperatura límite en grados Celsius.
+     * @param humMax Nueva humedad límite en porcentaje relativo.
+     */
     void establecerLimites(float tempMax, float humMax);
 
-    /*
-     Silencia el buzzer de alarma hasta que la condición remita o vuelva a dispararse.
-    */
+    /**
+     * @brief Silencia el buzzer de alarma hasta que la condición remita o vuelva a dispararse.
+     */
     void silenciarAlarma();
 
-    /*
-     Envía inmediatamente el estado y última lectura por puerto serie.
-    */
+    /**
+     * @brief Envía inmediatamente el estado y última lectura por puerto serie.
+     */
     void enviarEstadoActual();
 
-    /*
-      Recupera y envía por Serial los eventos de alarma guardados en EEPROM.
-    */
+    /**
+     * @brief Recupera y envía por Serial los eventos de alarma guardados en EEPROM.
+     */
     void enviarHistorialEeprom();
 
 private:
     DHT _dht;
-    ProtocoloSerial _protocolo; // empiezan con "_" para indicar que están debajo de private y no acceso normal.
+    ProtocoloSerial _protocolo;
+    DisplayOled _oled;
+    ListaLecturas _historialRam;
 
     EstadoSistema _estado;
     MotivoAlarma _motivoAlarma;
     LimitesAlarma _limites;
+    UltimaAlarma _ultimaAlarma;
 
-    // Contenedor en memoria RAM (arreglo circular de lecturas).
-    LecturaAmbiental _historialRam[MAX_HISTORIAL_RAM];
-    uint8_t _indiceRam;
-    uint8_t _cantidadRam;
     LecturaAmbiental _ultimaLectura;
+    bool _hayLectura;
+    bool _oledSucio;
 
     uint32_t _ultimoMuestreoMs;
     uint32_t _ultimoParpadeoMs;
@@ -69,7 +76,7 @@ private:
     uint8_t _erroresConsecutivos;
 
     /**
-     * @brief Carga límites y contadores desde EEPROM, o inicializa valores por defecto.
+     * @brief Carga límites, contadores y última alarma desde EEPROM, o inicializa valores por defecto.
      */
     void cargarConfiguracionEeprom();
 
@@ -100,13 +107,13 @@ private:
     void evaluarTransiciones(float temp, float hum);
 
     /**
-     * @brief Almacena una lectura en el arreglo circular de memoria RAM.
+     * @brief Almacena una lectura en la lista enlazada de memoria RAM.
      * @param lectura Estructura con la medición a guardar.
      */
     void agregarLecturaRam(const LecturaAmbiental& lectura);
 
     /**
-     * @brief Calcula la tendencia térmica (°C/min) por mínimos cuadrados sobre _historialRam
+     * @brief Calcula la tendencia térmica (°C/min) por mínimos cuadrados recorriendo la lista enlazada
      *        y estima los minutos restantes hasta superar el límite de temperatura.
      */
     void evaluarTendenciaLineal();
@@ -118,9 +125,13 @@ private:
     void actualizarIndicadores(uint32_t ahoraMs);
 
     /**
-     * @brief Fija el estado eléctrico de los tres LEDs indicadores y el buzzer.
+     * @brief Fija el estado eléctrico de los LEDs indicadores y el buzzer según la placa.
+     * @param ledExterno Estado del LED externo (o verde en AVR).
+     * @param ledPlaca Estado del LED integrado (o amarillo en AVR).
+     * @param ledAlarma Estado del LED rojo de alarma (solo AVR).
+     * @param buzzer Estado del actuador acústico.
      */
-    void escribirSalidas(bool verde, bool amarillo, bool rojo, bool buzzer);
+    void escribirSalidas(bool ledExterno, bool ledPlaca, bool ledAlarma, bool buzzer);
 
     // Adaptadores estáticos para callbacks de ProtocoloSerial.
     static void onLimitesCallback(float tempMax, float humMax, void* ctx);

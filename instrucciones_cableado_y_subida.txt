@@ -1,10 +1,10 @@
 ================================================================================
-PROYECTO CAVA - INSTRUCCIONES DE CABLEADO, COMPILACION Y SUBIDA (arduino-cli)
+PROYECTO CAVA - INSTRUCCIONES DE CABLEADO, COMPILACION Y SUBIDA (ESP32 OLED)
 ================================================================================
 
-Este documento detalla el conexionado físico (Arduino Uno/Nano y ESP32) y los
-comandos de arduino-cli para compilar el sketch, generar los binarios y subir
-los archivos compilados a la placa.
+Este documento detalla el conexionado físico para el módulo Wemos/Lolin ESP32
+con display OLED integrado (0.96" SSD1306) y porta-batería 18650 (en desuso,
+alimentación por USB), además de los comandos de arduino-cli para compilar y subir.
 
 Los pines utilizados están definidos en:
   arduino/cava/src/CavaLib/CavaTypes.h
@@ -12,145 +12,93 @@ Los pines utilizados están definidos en:
 --------------------------------------------------------------------------------
 1. MATERIALES NECESARIOS
 --------------------------------------------------------------------------------
-- 1 placa Arduino Uno/Nano (5V) o ESP32 DevKit (3.3V)
+- 1 placa Wemos / Lolin ESP32 con OLED 0.96" integrado y porta-batería 18650
+  (el conector/porta-batería está roto y NO se usa; alimentar por USB)
 - 1 sensor DHT11 (módulo de 3 pines)
-- 3 LEDs (1 Verde, 1 Amarillo, 1 Rojo)
-- 3 resistencias de 220 Ohm o 330 Ohm (una por cada LED)
-- 1 Buzzer activo 
-- Protoboard y cables Dupont (macho-macho / macho-hembra)
-- Cable USB de datos para la placa
+- 1 LED externo + 1 resistencia de 220 Ohm o 330 Ohm (además del LED de placa)
+- 1 Buzzer activo
+- Protoboard y cables Dupont
+- Cable micro-USB de datos para el ESP32
 
 --------------------------------------------------------------------------------
-2. INSTRUCCIONES DE CABLEADO
+2. INSTRUCCIONES DE CABLEADO (ESP32 OLED 18650 - LÓGICA 3.3V)
 --------------------------------------------------------------------------------
-
-OPCIÓN A: ARDUINO UNO / NANO (Lógica 5V)
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-  Componente         Pin del componente       Pin Arduino     Notas
-  ------------------ ------------------------ --------------- ------------------
-  Sensor DHT11       VCC (+)                  5V              Alimentación
-  Sensor DHT11       GND (-)                  GND             Masa común
-  Sensor DHT11       DATA (OUT / S)           D2              (*) Ver nota
-  LED Verde          Ánodo (+) vía 220 Ohm    D8              Estado MONITOREO
-  LED Verde          Cátodo (-)               GND             Masa común
-  LED Amarillo       Ánodo (+) vía 220 Ohm    D9              INICIO / ERROR
-  LED Amarillo       Cátodo (-)               GND             Masa común
-  LED Rojo           Ánodo (+) vía 220 Ohm    D10             ALARMA / ERROR
-  LED Rojo           Cátodo (-)               GND             Masa común
-  Buzzer             Positivo (+)             D11             Alarma sonora
-  Buzzer             Negativo (-)             GND             Masa común
-  LED integrado      (Interno en placa)       D13 (BUILTIN)   Pulso de lectura
-
-
-OPCIÓN B: ESP32 (ej. ESP32 DevKit v1 / WROOM-32 - Lógica 3.3V)
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-  IMPORTANTE:
-  - Alimentar el DHT11 con 3V3 (NO con 5V/VIN), ya que los GPIOs del ESP32
-    trabajan a 3.3V y no son tolerantes a 5V.
-  - En ESP32 clásico, los GPIO 6 a 11 están conectados a la memoria flash
-    interna y no deben usarse. Al compilar para ESP32 (#ifdef ESP32),
-    CavaTypes.h reasigna automáticamente los pines a GPIOs seguros:
+IMPORTANTE:
+- Alimentar el DHT11 con 3V3 (NO con 5V), ya que los GPIOs del ESP32 trabajan
+  a 3.3V y no son tolerantes a 5V.
+- No colocar batería 18650 en el porta-batería (roto); conectar por USB.
+- El display OLED ya viene cableado internamente en la placa a GPIO 5 (SDA) y
+  GPIO 4 (SCL), dirección I2C 0x3C. No conectar otros componentes en GPIO 4/5.
 
   Componente         Pin del componente       Pin ESP32       Notas
   ------------------ ------------------------ --------------- ------------------
+  Display OLED       SDA (interno)            GPIO 5          Bus I2C integrado
+  Display OLED       SCL (interno)            GPIO 4          Bus I2C integrado
   Sensor DHT11       VCC (+)                  3V3             Alimentación 3.3V
   Sensor DHT11       GND (-)                  GND             Masa común
-  Sensor DHT11       DATA (OUT / S)           GPIO 4          (*) Pull-up a 3V3
-  LED Verde          Ánodo (+) vía 220 Ohm    GPIO 18         Estado MONITOREO
-  LED Verde          Cátodo (-)               GND             Masa común
-  LED Amarillo       Ánodo (+) vía 220 Ohm    GPIO 19         INICIO / ERROR
-  LED Amarillo       Cátodo (-)               GND             Masa común
-  LED Rojo           Ánodo (+) vía 220 Ohm    GPIO 21         ALARMA / ERROR
-  LED Rojo           Cátodo (-)               GND             Masa común
-  Buzzer             Positivo (+)             GPIO 22         Alarma sonora
+  Sensor DHT11       DATA (OUT / S)           GPIO 25         (*) Ver nota
+  LED Externo        Ánodo (+) vía 220/330 Ω  GPIO 26         Indicador estado
+  LED Externo        Cátodo (-)               GND             Masa común
+  LED integrado      (Interno en placa)       GPIO 16         Estado + lectura
+  Buzzer             Positivo (+)             GPIO 13         Alarma sonora
   Buzzer             Negativo (-)             GND             Masa común
 
-  (*) Si el DHT11 es suelto de 4 pines, conectar resistencia de 10 kOhm entre
-      GPIO 4 (DATA) y 3V3.
+  (*) Si el DHT11 es suelto de 4 pines (sin placa PCB), colocar una resistencia
+      pull-up de 10 kOhm entre GPIO 25 (DATA) y 3V3.
 
 
-COMPORTAMIENTO VISUAL DE LOS LEDS (AMBAS PLACAS)
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-- Amarillo fijo             -> ESTADO_INICIO (esperando primera lectura válida)
-- Verde fijo                -> ESTADO_MONITOREO (temperatura y humedad normales)
-- Rojo parpadeante + buzzer -> ESTADO_ALARMA (se superó tempMax o humMax)
-- Amarillo y Rojo alternado -> ESTADO_ERROR_SENSOR (3 fallos seguidos del DHT11)
+COMPORTAMIENTO EN OLED Y LEDS
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Display OLED 128x64:
+- Barra superior: Estado actual de la FSM y límites vigentes (Max:T°C/H%).
+- Bloque central: Temperatura en °C (izquierda) y Humedad en % (derecha).
+- Bloque inferior: Última alarma registrada (valor °C / %) y su razón
+  (Temp. alta / Hum. alta / Temp y Hum), recuperada incluso tras reiniciar.
+
+Patrones de LEDs (LED externo GPIO 26 + LED placa GPIO 16):
+- ESTADO_INICIO       -> LED placa parpadea, LED externo apagado
+- ESTADO_MONITOREO    -> LED externo fijo, LED placa pulsa en cada lectura DHT11
+- ESTADO_ALARMA       -> LED externo y placa alternan rápido + buzzer intermitente
+- ESTADO_ERROR_SENSOR -> Ambos LEDs parpadean juntos (3 fallos seguidos del DHT11)
 
 --------------------------------------------------------------------------------
-3. CONFIGURACIÓN INICIAL DE arduino-cli (SOLO LA PRIMERA VEZ)
+3. LIBRERÍAS Y CORE NECESARIOS EN arduino-cli
 --------------------------------------------------------------------------------
-Desde la carpeta raíz del proyecto (proyectocava/):
-
-1) Inicializar configuración (si todavía no existe ~/.arduino15):
-   arduino-cli config init
-
-2) Actualizar índices e instalar la librería del sensor DHT11:
-   arduino-cli core update-index
+1) Librerías necesarias:
    arduino-cli lib install "DHT sensor library"
+   arduino-cli lib install "Adafruit SSD1306"
+   arduino-cli lib install "Adafruit GFX Library"
 
-   (arduino-cli instalará automáticamente la dependencia "Adafruit Unified Sensor").
-
-3) Instalar el core según la placa que vas a usar:
-
-   - Para Arduino Uno / Nano:
-     arduino-cli core install arduino:avr
-
-   - Para ESP32:
-     arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
-     arduino-cli core update-index
-     arduino-cli core install esp32:esp32
+2) Core ESP32 (si aún no estuviera instalado):
+   arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+   arduino-cli core update-index
+   arduino-cli core install esp32:esp32
 
 --------------------------------------------------------------------------------
 4. IDENTIFICAR EL PUERTO SERIE DE LA PLACA
 --------------------------------------------------------------------------------
-Conectar la placa por USB y ejecutar:
+Conectar el ESP32 por USB y ejecutar:
    arduino-cli board list
 
-Ejemplos habituales en Linux:
-- Arduino Uno original: /dev/ttyACM0
-- Arduino Nano / clones CH340 / ESP32: /dev/ttyUSB0
-
+Habitualmente en Linux aparece como /dev/ttyUSB0 (CP2102/CH340) o /dev/ttyACM0.
 Si aparece "Permission denied" al subir en Linux:
 - En Arch/Manjaro: sudo usermod -aG uucp $USER
 - En Ubuntu/Debian: sudo usermod -aG dialout $USER
-(Luego cerrar sesión y volver a iniciar para aplicar el grupo).
 
 --------------------------------------------------------------------------------
-5. COMPILAR Y SUBIR ARCHIVOS COMPILADOS DESDE arduino-cli
+5. COMPILAR Y SUBIR AL ESP32 DESDE arduino-cli
 --------------------------------------------------------------------------------
-Ejecutar todos los comandos parados en la carpeta raíz: proyectocava/
+Parado en la carpeta raíz proyectocava/:
 
-A) PARA ARDUINO UNO (FQBN: arduino:avr:uno)
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-1) Compilar guardando los archivos compilados (.hex, .elf, etc.) en build/uno:
-   arduino-cli compile --fqbn arduino:avr:uno --output-dir build/uno arduino/cava
-
-2) Subir los archivos ya compilados a la placa (reemplazar /dev/ttyACM0 si cambia):
-   arduino-cli upload -p /dev/ttyACM0 --fqbn arduino:avr:uno --input-dir build/uno
-
-   (Alternativa en un solo archivo específico):
-   arduino-cli upload -p /dev/ttyACM0 --fqbn arduino:avr:uno --input-file build/uno/cava.ino.hex
-
-   (Alternativa directa compilar + subir en un paso):
-   arduino-cli compile -u -p /dev/ttyACM0 --fqbn arduino:avr:uno arduino/cava
-
-   Nota para Arduino Nano: usar --fqbn arduino:avr:nano (o si es clon con
-   bootloader antiguo: --fqbn arduino:avr:nano:cpu=atmega328old) y el puerto
-   correspondiente (generalmente /dev/ttyUSB0).
-
-
-B) PARA ESP32 (FQBN: esp32:esp32:esp32)
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-1) Compilar guardando los binarios compilados (.bin, bootloader, partitions) en build/esp32:
+1) Compilar generando los binarios en build/esp32:
    arduino-cli compile --fqbn esp32:esp32:esp32 --output-dir build/esp32 arduino/cava
 
-2) Subir los archivos ya compilados al ESP32 (reemplazar /dev/ttyUSB0 si cambia):
+   (También compila con --fqbn esp32:esp32:WeMosBat o --fqbn esp32:esp32:lolin32).
+
+2) Subir los binarios compilados al ESP32 (reemplazar /dev/ttyUSB0 si cambia):
    arduino-cli upload -p /dev/ttyUSB0 --fqbn esp32:esp32:esp32 --input-dir build/esp32
 
-   (Nota: en ESP32 usar --input-dir y NO --input-file suelto, porque el upload
-   necesita cargar bootloader.bin, partitions.bin y cava.ino.bin juntos).
-
-   (Alternativa directa compilar + subir en un paso):
+   (Alternativa directa compilar + subir en un solo paso):
    arduino-cli compile -u -p /dev/ttyUSB0 --fqbn esp32:esp32:esp32 arduino/cava
 
    Tip ESP32: si al subir queda en "Connecting........_____.....", mantener
@@ -160,22 +108,17 @@ B) PARA ESP32 (FQBN: esp32:esp32:esp32)
 6. VERIFICACIÓN RÁPIDA Y EJECUCIÓN DE PROCESSING
 --------------------------------------------------------------------------------
 1) Probar comunicación serie (9600 baudios):
-   arduino-cli monitor -p /dev/ttyACM0 -c baudrate=9600
-   (En ESP32 usar -p /dev/ttyUSB0).
-
-   Deberías ver líneas cada 2 segundos con el formato:
-   DATA,<temp>,<hum>,<estado>,<motivoAlarma>,<tempMax>,<humMax>
+   arduino-cli monitor -p /dev/ttyUSB0 -c baudrate=9600
    Cerrar el monitor (Ctrl+C) antes de conectar desde Processing.
 
 2) Iniciar la interfaz gráfica en Processing:
    processing cli --sketch="$PWD/processing/cava" --run
 
    Dentro de Processing:
-   - Presionar "Puerto" para seleccionar /dev/ttyACM0 o /dev/ttyUSB0.
+   - Presionar "Puerto" para seleccionar /dev/ttyUSB0.
    - Presionar "Conectar".
    - Los archivos CSV en modo append se guardan en:
        processing/cava/data/lecturas_cava.csv
        processing/cava/data/alarmas_cava.csv
    - Para probar la interfaz sin placa conectada, presionar la tecla "S".
-
 ================================================================================

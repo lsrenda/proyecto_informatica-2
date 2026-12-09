@@ -3,8 +3,6 @@
  * @brief Renderizado de paneles, gráfico histórico, controles de límites y lista de alarmas.
  */
 
-import java.util.ArrayList;
-
 /**
  * Representa un botón rectangular interactivo en la interfaz Processing.
  */
@@ -15,6 +13,12 @@ class BotonUI {
 
   /**
    * Crea un botón rectangular con posición, dimensiones, etiqueta y color base.
+   * @param x Coordenada horizontal superior izquierda.
+   * @param y Coordenada vertical superior izquierda.
+   * @param w Ancho del botón en píxeles.
+   * @param h Alto del botón en píxeles.
+   * @param texto Etiqueta mostrada en el botón.
+   * @param fondo Color de relleno base.
    */
   BotonUI(float x, float y, float w, float h, String texto, color fondo) {
     this.x = x;
@@ -26,6 +30,9 @@ class BotonUI {
   }
 
   /**
+   * Evalúa si el puntero se encuentra dentro del área del botón.
+   * @param mx Coordenada X del mouse.
+   * @param my Coordenada Y del mouse.
    * @return true si el punto (mx, my) está dentro del botón.
    */
   boolean contiene(float mx, float my) {
@@ -88,13 +95,15 @@ class CavaUI {
     btnHumMas = new BotonUI(205, 462, 42, 32, "+1.0", color(60, 66, 84));
 
     btnPresetCava = new BotonUI(36, 512, 118, 30, "Cava 16°C/70%", color(55, 65, 85));
-    btnPresetPrueba = new BotonUI(164, 512, 118, 30, "Prueba 24°C/75%", color(55, 65, 85));
-    btnEnviarLimites = new BotonUI(36, 554, 246, 38, "Enviar Límites a Arduino", color(142, 44, 78));
+    btnPresetPrueba = new BotonUI(164, 512, 118, 30, "Prueba 35°C/75%", color(55, 65, 85));
+    btnEnviarLimites = new BotonUI(36, 554, 246, 38, "Enviar Límites al ESP32", color(142, 44, 78));
     btnSilenciar = new BotonUI(36, 604, 246, 36, "Silenciar Alarma (ACK)", color(178, 92, 32));
   }
 
   /**
    * Renderiza toda la pantalla en cada frame.
+   * @param puertoActual Nombre del puerto serie seleccionado actualmente.
+   * @param conectado true si la conexión serie está abierta.
    */
   void dibujar(String puertoActual, boolean conectado) {
     background(18, 20, 28);
@@ -109,6 +118,8 @@ class CavaUI {
 
   /**
    * Procesa los clics del usuario sobre los botones.
+   * @param mx Coordenada X del clic.
+   * @param my Coordenada Y del clic.
    */
   void manejarClick(float mx, float my) {
     if (btnPuerto.contiene(mx, my)) {
@@ -130,7 +141,7 @@ class CavaUI {
     } else if (btnPresetCava.contiene(mx, my)) {
       logica.aplicarPresetLimites(16.0f, 70.0f);
     } else if (btnPresetPrueba.contiene(mx, my)) {
-      logica.aplicarPresetLimites(24.0f, 75.0f);
+      logica.aplicarPresetLimites(35.0f, 75.0f);
     } else if (btnEnviarLimites.contiene(mx, my)) {
       logica.enviarLimitesAlArduino();
     } else if (btnSilenciar.contiene(mx, my)) {
@@ -149,11 +160,11 @@ class CavaUI {
     fill(240);
     textAlign(LEFT, CENTER);
     textSize(20);
-    text("CAVA MONITOR", 24, 24);
+    text("CAVA MONITOR  (ESP32 + OLED)", 24, 24);
 
     fill(165, 175, 195);
     textSize(12);
-    text("FSM App: " + logica.getEstadoApp().getEtiqueta() + "  |  Arduino: " + logica.getEstadoArduino().getNombre(), 24, 48);
+    text("FSM App: " + logica.getEstadoApp().getEtiqueta() + "  |  ESP32: " + logica.getEstadoArduino().getNombre(), 24, 48);
 
     btnPuerto.texto = "Puerto: " + acortarTexto(puertoActual, 14);
     btnConectar.texto = conectado ? "Desconectar" : "Conectar";
@@ -237,7 +248,7 @@ class CavaUI {
   }
 
   /**
-   * Dibuja el panel izquierdo para ajustar y enviar límites de alarma al Arduino.
+   * Dibuja el panel izquierdo para ajustar y enviar límites de alarma al ESP32.
    */
   private void dibujarPanelLimites() {
     fill(30, 34, 46);
@@ -268,7 +279,7 @@ class CavaUI {
   }
 
   /**
-   * Grafica la evolución histórica en memoria de temperatura, humedad y sus umbrales.
+   * Grafica la evolución histórica en lista enlazada de temperatura, humedad y sus umbrales.
    */
   private void dibujarGraficoHistorico() {
     float gx = 314;
@@ -284,7 +295,11 @@ class CavaUI {
     fill(220);
     textAlign(LEFT, TOP);
     textSize(14);
-    text("Histórico en Memoria (Temp °C / Hum %)", gx + 16, gy + 12);
+    text("Histórico en Lista Enlazada (Temp °C / Hum %)", gx + 16, gy + 12);
+
+    fill(145, 160, 185);
+    textSize(11);
+    text(logica.getUltimaTendencia(), gx + 16, gy + 30);
 
     // Leyenda
     fill(235, 118, 72);
@@ -295,9 +310,9 @@ class CavaUI {
     text("■ Humedad (%)", gx + gw - 16, gy + 14);
 
     float px = gx + 48;
-    float py = gy + 44;
+    float py = gy + 50;
     float pw = gw - 68;
-    float ph = gh - 66;
+    float ph = gh - 72;
 
     // Grilla 0..100
     stroke(255, 22);
@@ -319,41 +334,46 @@ class CavaUI {
     stroke(78, 172, 232, 130);
     dibujarLineaPunteada(px, yLimH, px + pw, yLimH);
 
-    ArrayList<LecturaCava> lecturas = logica.getLecturas();
-    if (lecturas.size() < 2) {
+    ListaEnlazada<LecturaCava> lecturas = logica.getLecturas();
+    int total = lecturas.tamano();
+    if (total < 2) {
       fill(140, 150, 170);
       textAlign(CENTER, CENTER);
       textSize(13);
-      text("Esperando lecturas (conectá Arduino o presioná 'S' para simular)...", px + pw / 2.0f, py + ph / 2.0f);
+      text("Esperando lecturas (conectá el ESP32 o presioná 'S' para simular)...", px + pw / 2.0f, py + ph / 2.0f);
       return;
     }
 
     noFill();
     strokeWeight(2);
 
-    // Serie Temperatura
+    // Serie Temperatura recorriendo la lista enlazada
     stroke(235, 118, 72);
     beginShape();
-    for (int i = 0; i < lecturas.size(); i++) {
-      float xx = map(i, 0, lecturas.size() - 1, px, px + pw);
-      float yy = map(constrain(lecturas.get(i).temperatura, 0, 100), 0, 100, py + ph, py);
+    int idx = 0;
+    for (LecturaCava l : lecturas) {
+      float xx = map(idx, 0, total - 1, px, px + pw);
+      float yy = map(constrain(l.temperatura, 0, 100), 0, 100, py + ph, py);
       vertex(xx, yy);
+      idx++;
     }
     endShape();
 
-    // Serie Humedad
+    // Serie Humedad recorriendo la lista enlazada
     stroke(78, 172, 232);
     beginShape();
-    for (int i = 0; i < lecturas.size(); i++) {
-      float xx = map(i, 0, lecturas.size() - 1, px, px + pw);
-      float yy = map(constrain(lecturas.get(i).humedad, 0, 100), 0, 100, py + ph, py);
+    idx = 0;
+    for (LecturaCava l : lecturas) {
+      float xx = map(idx, 0, total - 1, px, px + pw);
+      float yy = map(constrain(l.humedad, 0, 100), 0, 100, py + ph, py);
       vertex(xx, yy);
+      idx++;
     }
     endShape();
   }
 
   /**
-   * Muestra los últimos eventos de alarma almacenados en memoria y CSV.
+   * Muestra la última alarma destacada y los eventos recientes almacenados en CSV.
    */
   private void dibujarPanelAlarmas() {
     float ax = 314;
@@ -369,32 +389,47 @@ class CavaUI {
     fill(230);
     textAlign(LEFT, TOP);
     textSize(14);
-    text("Registro de Alarmas (Archivo CSV en modo append)", ax + 16, ay + 12);
+    text("Registro de Alarmas (Lista Enlazada + CSV en modo append)", ax + 16, ay + 12);
 
-    ArrayList<AlarmaCava> alarmas = logica.getAlarmas();
-    if (alarmas.isEmpty()) {
+    AlarmaCava ultima = logica.getUltimaAlarma();
+    fill(170, 180, 200);
+    textSize(11);
+    if (ultima == null) {
+      text("Última alarma: Ninguna registrada todavía.", ax + 16, ay + 32);
+    } else {
+      fill(255, 180, 120);
+      text(
+        "Última alarma: " + ultima.fechaHora + " | " + nf(ultima.temperatura, 1, 1) + "°C / "
+          + nf(ultima.humedad, 1, 1) + "% | Razón: " + ultima.motivo.getDescripcion(),
+        ax + 16, ay + 32
+      );
+    }
+
+    ListaEnlazada<AlarmaCava> alarmas = logica.getAlarmas();
+    if (alarmas.estaVacia()) {
       fill(140, 150, 170);
       textSize(12);
-      text("No hay alarmas registradas todavía.", ax + 16, ay + 48);
+      text("No hay alarmas registradas todavía.", ax + 16, ay + 64);
       return;
     }
 
-    int maxFilas = 7;
-    int inicio = max(0, alarmas.size() - maxFilas);
-    float yFila = ay + 44;
-    for (int i = alarmas.size() - 1; i >= inicio; i--) {
-      AlarmaCava al = alarmas.get(i);
+    int total = alarmas.tamano();
+    int maxFilas = 6;
+    int inicio = max(0, total - maxFilas);
+    float yFila = ay + 54;
+    for (int i = total - 1; i >= inicio; i--) {
+      AlarmaCava al = alarmas.obtener(i);
       fill(40, 44, 58);
       noStroke();
-      rect(ax + 14, yFila, aw - 28, 23, 5);
+      rect(ax + 14, yFila, aw - 28, 24, 5);
 
       fill(240, 140, 140);
       textSize(11);
       textAlign(LEFT, CENTER);
       String textoAlarma = al.fechaHora + "  |  " + nf(al.temperatura, 1, 1) + "°C (lím " + nf(al.tempLimite, 1, 1) + ")  |  "
         + nf(al.humedad, 1, 1) + "% (lím " + nf(al.humLimite, 1, 1) + ")  |  " + al.motivo.getDescripcion() + " [" + al.origen + "]";
-      text(textoAlarma, ax + 22, yFila + 11);
-      yFila += 25;
+      text(textoAlarma, ax + 22, yFila + 12);
+      yFila += 26;
     }
   }
 

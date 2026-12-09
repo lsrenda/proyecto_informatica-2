@@ -1,9 +1,10 @@
 /**
  * @file cava.ino
- * @brief Sketch principal del sistema de monitoreo ambiental para cava (Arduino).
+ * @brief Sketch principal del sistema de monitoreo ambiental para cava (ESP32 OLED / Arduino).
  *
- * Delega la lógica de sensores, máquina de estados, actuadores, persistencia
- * en EEPROM y protocolo serie bidireccional a la librería propia CavaLib.
+ * Delega la lógica del sensor DHT11, pantalla OLED SSD1306, lista enlazada en RAM,
+ * máquina de estados, LEDs/buzzer, persistencia en EEPROM y protocolo serie
+ * bidireccional a la librería propia CavaLib.
  */
 
 #include "src/CavaLib/CavaMonitor.h"

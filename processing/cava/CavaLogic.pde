@@ -1,11 +1,10 @@
 /**
  * @file CavaLogic.pde
  * @brief Lógica principal de la aplicación Processing:
- * máquina de estados, contenedores en memoria, control de límites y protocolo serie.
+ *        máquina de estados, listas enlazadas en memoria, control de límites y protocolo serie.
  */
 
 import java.text.SimpleDateFormat;
-import java.util.ArrayList;
 import java.util.Date;
 import java.util.Locale;
 
@@ -21,9 +20,9 @@ class CavaLogic {
   private final ICanalSerialCava canalSerial;
   private final SimpleDateFormat formatoFecha = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US);
 
-  private final ArrayList<LecturaCava> lecturas;
-  private final ArrayList<AlarmaCava> alarmas;
-  private final ArrayList<AlarmaEepromCava> bufferHistorialEeprom;
+  private final ListaEnlazada<LecturaCava> lecturas;
+  private final ListaEnlazada<AlarmaCava> alarmas;
+  private final ListaEnlazada<AlarmaEepromCava> bufferHistorialEeprom;
 
   private EstadoApp estadoApp;
   private EstadoArduino estadoArduino;
@@ -34,15 +33,17 @@ class CavaLogic {
   private float temperaturaActual;
   private float humedadActual;
   private boolean hayLectura;
+  private boolean pendienteSincronizarLimites;
   private boolean extrayendoHistorialEeprom;
   private String ultimoMensajeSistema;
+  private String ultimaTendencia;
   private long ultimoTimestampSimMs;
   private double faseSimulacion;
 
   /**
-   * Inicializa la lógica recuperando los historiales previos en memoria.
+   * Inicializa la lógica recuperando los historiales previos en listas enlazadas.
    * @param almacenamiento Implementación de persistencia en disco (append y TXT).
-   * @param canalSerial Adaptador de comunicación serie hacia Arduino.
+   * @param canalSerial Adaptador de comunicación serie hacia el ESP32 / Arduino.
    */
   CavaLogic(
     IAlmacenamientoCava almacenamiento,
@@ -52,20 +53,22 @@ class CavaLogic {
     this.canalSerial = canalSerial;
     this.lecturas = almacenamiento.cargarLecturas(MAX_LECTURAS_MEMORIA);
     this.alarmas = almacenamiento.cargarAlarmas(MAX_ALARMAS_MEMORIA);
-    this.bufferHistorialEeprom = new ArrayList<AlarmaEepromCava>();
+    this.bufferHistorialEeprom = new ListaEnlazada<AlarmaEepromCava>();
 
     this.estadoApp = EstadoApp.DESCONECTADO;
     this.estadoArduino = EstadoArduino.INICIO;
     this.motivoActual = MotivoAlarma.NINGUNA;
-    this.limites = new LimitesCava(24.0f, 75.0f);
-    this.limitesEditables = new LimitesCava(24.0f, 75.0f);
+    this.limites = new LimitesCava(35.0f, 75.0f);
+    this.limitesEditables = new LimitesCava(35.0f, 75.0f);
+    this.pendienteSincronizarLimites = false;
     this.extrayendoHistorialEeprom = false;
-    this.ultimoMensajeSistema = "Listo. Historial recuperado (" + lecturas.size() + " lecturas, " + alarmas.size() + " alarmas).";
+    this.ultimoMensajeSistema = "Listo. Historial recuperado (" + lecturas.tamano() + " lecturas, " + alarmas.tamano() + " alarmas).";
+    this.ultimaTendencia = "Tendencia térmica: esperando >= 4 muestras";
     this.ultimoTimestampSimMs = 0;
     this.faseSimulacion = 0.0;
 
-    if (!lecturas.isEmpty()) {
-      LecturaCava ultima = lecturas.get(lecturas.size() - 1);
+    LecturaCava ultima = lecturas.obtenerUltimo();
+    if (ultima != null) {
       this.temperaturaActual = ultima.temperatura;
       this.humedadActual = ultima.humedad;
       this.hayLectura = true;
@@ -80,16 +83,18 @@ class CavaLogic {
   public void onCambioConexionSerial(boolean conectado, String nombrePuerto) {
     if (conectado) {
       estadoApp = EstadoApp.MONITOREANDO;
+      pendienteSincronizarLimites = true;
       ultimoMensajeSistema = "Conectado a " + nombrePuerto + ". Solicitando estado...";
       canalSerial.enviarLinea("GET_STATUS");
     } else {
       estadoApp = EstadoApp.DESCONECTADO;
+      pendienteSincronizarLimites = false;
       ultimoMensajeSistema = "Puerto serie desconectado.";
     }
   }
 
   /**
-   * Activa o desactiva el modo de simulación local cuando no hay Arduino conectado.
+   * Activa o desactiva el modo de simulación local cuando no hay placa conectada.
    */
   public void alternarSimulacion() {
     if (estadoApp == EstadoApp.MODO_SIMULACION) {
@@ -120,7 +125,7 @@ class CavaLogic {
   }
 
   /**
-   * Procesa una línea recibida desde Arduino por el puerto serie.
+   * Procesa una línea recibida desde el ESP32 / Arduino por el puerto serie.
    * @param lineaRaw Cadena recibida terminada en salto de línea.
    */
   public void procesarTramaSerial(String lineaRaw) {
@@ -147,6 +152,8 @@ class CavaLogic {
 
   /**
    * Ajusta los valores editables de límites en la interfaz sin enviarlos aún.
+   * @param deltaTemp Incremento/decremento de temperatura límite (°C).
+   * @param deltaHum Incremento/decremento de humedad límite (%).
    */
   public void ajustarLimitesEditables(float deltaTemp, float deltaHum) {
     limitesEditables.tempMax = clamp(round1(limitesEditables.tempMax + deltaTemp), 0.0f, 50.0f);
@@ -155,6 +162,8 @@ class CavaLogic {
 
   /**
    * Establece un preset de límites editable.
+   * @param tempMax Temperatura límite sugerida (°C).
+   * @param humMax Humedad límite sugerida (%).
    */
   public void aplicarPresetLimites(float tempMax, float humMax) {
     limitesEditables.tempMax = tempMax;
@@ -162,7 +171,7 @@ class CavaLogic {
   }
 
   /**
-   * Envía los límites editables al Arduino (o los aplica en simulación).
+   * Envía los límites editables al ESP32 / Arduino (o los aplica en simulación).
    */
   public void enviarLimitesAlArduino() {
     if (canalSerial.estaConectado()) {
@@ -173,39 +182,51 @@ class CavaLogic {
         limitesEditables.humMax
       );
       canalSerial.enviarLinea(cmd);
-      ultimoMensajeSistema = "Límites enviados al Arduino: " + limitesEditables.tempMax + "°C / " + limitesEditables.humMax + "%";
+      ultimoMensajeSistema = "Límites enviados al ESP32: " + limitesEditables.tempMax + "°C / " + limitesEditables.humMax + "%";
     } else if (estadoApp == EstadoApp.MODO_SIMULACION) {
       limites.tempMax = limitesEditables.tempMax;
       limites.humMax = limitesEditables.humMax;
       ultimoMensajeSistema = "Límites aplicados en simulación: " + limites.tempMax + "°C / " + limites.humMax + "%";
     } else {
-      ultimoMensajeSistema = "Conectá un Arduino o activá Simulación para aplicar límites.";
+      ultimoMensajeSistema = "Conectá el ESP32 o activá Simulación para aplicar límites.";
     }
   }
 
   /**
-   * Envía comando para silenciar el buzzer de alarma en el Arduino.
+   * Envía comando para silenciar el buzzer de alarma en el ESP32 / Arduino.
    */
   public void silenciarAlarma() {
     if (canalSerial.estaConectado()) {
       canalSerial.enviarLinea("ACK_ALARM");
-      ultimoMensajeSistema = "Solicitud para silenciar alarma enviada al Arduino.";
+      ultimoMensajeSistema = "Solicitud para silenciar alarma enviada al ESP32.";
     } else if (estadoApp == EstadoApp.MODO_SIMULACION) {
       ultimoMensajeSistema = "Alarma reconocida en modo simulación.";
     }
   }
 
   /**
-   * Solicita al Arduino los eventos de alarma persistidos en su EEPROM para guardarlos en TXT.
+   * Solicita al ESP32 / Arduino los eventos de alarma persistidos en su EEPROM para guardarlos en TXT.
    */
   public void solicitarHistorialEeprom() {
     if (canalSerial.estaConectado()) {
-      bufferHistorialEeprom.clear();
+      bufferHistorialEeprom.limpiar();
       extrayendoHistorialEeprom = true;
       canalSerial.enviarLinea("GET_HIST");
-      ultimoMensajeSistema = "Solicitando historial de alarmas en EEPROM al Arduino...";
+      ultimoMensajeSistema = "Solicitando historial de alarmas en EEPROM al ESP32...";
     } else {
-      ultimoMensajeSistema = "Requiere conexión serie con Arduino para extraer la EEPROM.";
+      ultimoMensajeSistema = "Requiere conexión serie con el ESP32 para extraer la EEPROM.";
+    }
+  }
+
+  /**
+   * Envía un PING al microcontrolador para verificar la comunicación bidireccional.
+   */
+  public void verificarConexion() {
+    if (canalSerial.estaConectado()) {
+      canalSerial.enviarLinea("PING");
+      ultimoMensajeSistema = "PING enviado al ESP32...";
+    } else {
+      ultimoMensajeSistema = "Puerto serie desconectado.";
     }
   }
 
@@ -214,7 +235,7 @@ class CavaLogic {
   // ========================================================================
 
   /**
-   * Decodifica una trama DATA recibida desde Arduino y registra la muestra.
+   * Decodifica una trama DATA recibida desde el ESP32 y registra la muestra.
    */
   private void procesarTramaData(String payload) {
     String[] p = payload.split(",");
@@ -231,14 +252,19 @@ class CavaLogic {
 
       limites.tempMax = tMax;
       limites.humMax = hMax;
-      registrarMuestra(temp, hum, estArd, motivo, "ARDUINO");
+      if (pendienteSincronizarLimites) {
+        limitesEditables.tempMax = tMax;
+        limitesEditables.humMax = hMax;
+        pendienteSincronizarLimites = false;
+      }
+      registrarMuestra(temp, hum, estArd, motivo, "ESP32");
     } catch (NumberFormatException ignored) {
       // Ignorar trama corrupta.
     }
   }
 
   /**
-   * Procesa confirmación de límites recibida desde Arduino.
+   * Procesa confirmación de límites recibida desde el ESP32.
    */
   private void procesarAckLimites(String payload) {
     String[] p = payload.split(",");
@@ -250,13 +276,13 @@ class CavaLogic {
       limites.humMax = Float.parseFloat(p[1]);
       limitesEditables.tempMax = limites.tempMax;
       limitesEditables.humMax = limites.humMax;
-      ultimoMensajeSistema = "Arduino confirmó límites: " + limites.tempMax + "°C / " + limites.humMax + "%";
+      ultimoMensajeSistema = "ESP32 confirmó límites: " + limites.tempMax + "°C / " + limites.humMax + "%";
     } catch (NumberFormatException ignored) {
     }
   }
 
   /**
-   * Procesa un evento recibido desde Arduino y exporta el TXT al finalizar la extracción EEPROM.
+   * Procesa un evento recibido desde el ESP32 y exporta el TXT al finalizar la extracción EEPROM.
    */
   private void procesarTramaEvento(String payload) {
     String[] p = payload.split(",", 2);
@@ -266,30 +292,32 @@ class CavaLogic {
     if (codigo.equals("HIST_END")) {
       finalizarExtraccionEepromTxt(false);
     } else if (codigo.equals("HIST_EMPTY")) {
-      bufferHistorialEeprom.clear();
+      bufferHistorialEeprom.limpiar();
       finalizarExtraccionEepromTxt(true);
+    } else if (codigo.equals("TREND")) {
+      ultimaTendencia = "Tendencia: " + detalle.replace(';', ' ').replace('_', ' ');
     } else if (codigo.equals("BOOT")) {
-      ultimoMensajeSistema = "Arduino iniciado correctamente.";
+      ultimoMensajeSistema = "ESP32 iniciado correctamente.";
     } else if (codigo.equals("STATE")) {
-      ultimoMensajeSistema = "Arduino en estado: " + detalle.replace('_', ' ');
+      ultimoMensajeSistema = "ESP32 en estado: " + detalle.replace('_', ' ');
     } else if (codigo.equals("ALARM_ON")) {
-      ultimoMensajeSistema = "Arduino: alarma activada (límite superado).";
+      ultimoMensajeSistema = "ESP32: alarma activada (límite superado).";
     } else if (codigo.equals("ALARM_OFF")) {
-      ultimoMensajeSistema = "Arduino: alarma normalizada.";
+      ultimoMensajeSistema = "ESP32: alarma normalizada.";
     } else if (codigo.equals("ACK")) {
-      ultimoMensajeSistema = "Arduino: alarma acústica silenciada.";
+      ultimoMensajeSistema = "ESP32: alarma acústica silenciada.";
     } else if (codigo.equals("SENSOR_ERR")) {
       estadoApp = EstadoApp.ERROR_SENSOR;
-      ultimoMensajeSistema = "Error de lectura en el sensor DHT11 del Arduino.";
+      ultimoMensajeSistema = "Error de lectura en el sensor DHT11 del ESP32.";
     } else if (codigo.equals("ERR")) {
-      ultimoMensajeSistema = "Error reportado por Arduino: " + detalle.replace('_', ' ');
+      ultimoMensajeSistema = "Error reportado por ESP32: " + detalle.replace('_', ' ');
     } else {
-      ultimoMensajeSistema = "Evento Arduino (" + codigo + "): " + detalle.replace('_', ' ');
+      ultimoMensajeSistema = "Evento ESP32 (" + codigo + "): " + detalle.replace('_', ' ');
     }
   }
 
   /**
-   * Guarda en archivo TXT los registros extraídos desde la EEPROM del Arduino.
+   * Guarda en archivo TXT los registros extraídos desde la EEPROM del ESP32.
    */
   private void finalizarExtraccionEepromTxt(boolean vacio) {
     extrayendoHistorialEeprom = false;
@@ -298,10 +326,10 @@ class CavaLogic {
     String nombreTxt = almacenamiento.getNombreArchivoHistorialEepromTxt();
 
     if (ok) {
-      if (vacio || bufferHistorialEeprom.isEmpty()) {
+      if (vacio || bufferHistorialEeprom.estaVacia()) {
         ultimoMensajeSistema = "EEPROM sin alarmas registradas. Reporte guardado en " + nombreTxt + ".";
       } else {
-        ultimoMensajeSistema = "Historial EEPROM guardado en " + nombreTxt + " (" + bufferHistorialEeprom.size() + " alarmas).";
+        ultimoMensajeSistema = "Historial EEPROM guardado en " + nombreTxt + " (" + bufferHistorialEeprom.tamano() + " alarmas).";
       }
       println(ultimoMensajeSistema);
     } else {
@@ -323,10 +351,10 @@ class CavaLogic {
       float hum = Float.parseFloat(p[2]);
       MotivoAlarma motivo = MotivoAlarma.fromCodigo(Integer.parseInt(p[3]));
       if (!extrayendoHistorialEeprom) {
-        bufferHistorialEeprom.clear();
+        bufferHistorialEeprom.limpiar();
         extrayendoHistorialEeprom = true;
       }
-      bufferHistorialEeprom.add(new AlarmaEepromCava(seq, temp, hum, motivo));
+      bufferHistorialEeprom.agregar(new AlarmaEepromCava(seq, temp, hum, motivo));
       ultimoMensajeSistema = "EEPROM #" + seq + ": " + temp + "°C / " + hum + "% (" + motivo.getDescripcion() + ")";
       println(ultimoMensajeSistema);
     } catch (NumberFormatException ignored) {
@@ -338,7 +366,7 @@ class CavaLogic {
    */
   private void generarMuestraSimulada() {
     faseSimulacion += 0.35;
-    float temp = round1(20.5f + 5.0f * (float)Math.sin(faseSimulacion));
+    float temp = round1(24.5f + 12.0f * (float)Math.sin(faseSimulacion));
     float hum = round1(66.0f + 12.0f * (float)Math.cos(faseSimulacion * 0.7));
 
     boolean sobreT = temp > limites.tempMax;
@@ -360,7 +388,7 @@ class CavaLogic {
   }
 
   /**
-   * Registra una muestra en memoria y archivo CSV, evaluando transición de alarma.
+   * Registra una muestra en la lista enlazada y en archivo CSV, evaluando transición de alarma.
    */
   private void registrarMuestra(
     float temp,
@@ -389,20 +417,14 @@ class CavaLogic {
     }
 
     LecturaCava lectura = new LecturaCava(ahora, temp, hum, estArd, motivo);
-    lecturas.add(lectura);
-    if (lecturas.size() > MAX_LECTURAS_MEMORIA) {
-      lecturas.remove(0);
-    }
+    lecturas.agregarAcotado(lectura, MAX_LECTURAS_MEMORIA);
     almacenamiento.guardarLectura(lectura);
 
     if (esNuevaAlarma) {
       AlarmaCava alarma = new AlarmaCava(
         ahora, temp, hum, limites.tempMax, limites.humMax, motivo, origen
       );
-      alarmas.add(alarma);
-      if (alarmas.size() > MAX_ALARMAS_MEMORIA) {
-        alarmas.remove(0);
-      }
+      alarmas.agregarAcotado(alarma, MAX_ALARMAS_MEMORIA);
       almacenamiento.guardarAlarma(alarma);
       ultimoMensajeSistema = "ALARMA (" + motivo.getDescripcion() + ") registrada en CSV.";
     }
@@ -428,7 +450,7 @@ class CavaLogic {
 
   /** @return Estado actual de la aplicación en Processing. */
   public EstadoApp getEstadoApp() { return estadoApp; }
-  /** @return Último estado reportado por el Arduino. */
+  /** @return Último estado reportado por el ESP32 / Arduino. */
   public EstadoArduino getEstadoArduino() { return estadoArduino; }
   /** @return Motivo de alarma vigente. */
   public MotivoAlarma getMotivoActual() { return motivoActual; }
@@ -444,10 +466,14 @@ class CavaLogic {
   public boolean isHayLectura() { return hayLectura; }
   /** @return Último mensaje de estado para la barra inferior. */
   public String getUltimoMensajeSistema() { return ultimoMensajeSistema; }
-  /** @return Colección en memoria de lecturas ambientales. */
-  public ArrayList<LecturaCava> getLecturas() { return lecturas; }
-  /** @return Colección en memoria de eventos de alarma. */
-  public ArrayList<AlarmaCava> getAlarmas() { return alarmas; }
+  /** @return Último resumen de tendencia térmica calculada en el ESP32. */
+  public String getUltimaTendencia() { return ultimaTendencia; }
+  /** @return Colección en lista enlazada de lecturas ambientales. */
+  public ListaEnlazada<LecturaCava> getLecturas() { return lecturas; }
+  /** @return Colección en lista enlazada de eventos de alarma. */
+  public ListaEnlazada<AlarmaCava> getAlarmas() { return alarmas; }
+  /** @return Última alarma registrada o null si aún no hay ninguna. */
+  public AlarmaCava getUltimaAlarma() { return alarmas.obtenerUltimo(); }
   /** @return true si hay una condición de alarma activa para mostrar alerta visual. */
   public boolean isAlarmaVisualActiva() { return motivoActual != MotivoAlarma.NINGUNA; }
 }

@@ -2,20 +2,20 @@
  * @file CavaStorage.pde
  * @brief Implementación de persistencia en archivos CSV en modo append.
  *
- * Recupera lecturas y alarmas previas al iniciar sin sobrescribir datos históricos.
+ * Recupera lecturas y alarmas previas al iniciar en listas enlazadas
+ * sin sobrescribir datos históricos.
  */
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
-import java.io.FileReader;
-import java.io.FileWriter;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.Locale;
 
 /**
@@ -45,17 +45,19 @@ class CavaStorage implements IAlmacenamientoCava {
   }
 
   /**
-   * Recupera hasta maxRegistros últimas lecturas almacenadas previamente.
+   * Recupera hasta maxRegistros últimas lecturas almacenadas previamente en una lista enlazada.
    * @param maxRegistros Cantidad máxima de registros recientes a mantener en memoria.
-   * @return Lista de lecturas recuperadas desde disco.
+   * @return Lista enlazada de lecturas recuperadas desde disco.
    */
-  public ArrayList<LecturaCava> cargarLecturas(int maxRegistros) {
-    ArrayList<LecturaCava> lista = new ArrayList<LecturaCava>();
+  public ListaEnlazada<LecturaCava> cargarLecturas(int maxRegistros) {
+    ListaEnlazada<LecturaCava> lista = new ListaEnlazada<LecturaCava>();
     if (!archivoLecturas.exists()) {
       return lista;
     }
 
-    try (BufferedReader br = new BufferedReader(new FileReader(archivoLecturas))) {
+    try (BufferedReader br = new BufferedReader(
+      new InputStreamReader(new FileInputStream(archivoLecturas), StandardCharsets.UTF_8)
+    )) {
       String linea;
       boolean primera = true;
       while ((linea = br.readLine()) != null) {
@@ -77,7 +79,7 @@ class CavaStorage implements IAlmacenamientoCava {
             EstadoArduino.fromCodigo(Integer.parseInt(partes[3])),
             MotivoAlarma.fromCodigo(Integer.parseInt(partes[4]))
           );
-          agregarAcotado(lista, lectura, maxRegistros);
+          lista.agregarAcotado(lectura, maxRegistros);
         } catch (NumberFormatException ignored) {
           // Omitir líneas malformadas sin interrumpir la recuperación.
         }
@@ -89,17 +91,19 @@ class CavaStorage implements IAlmacenamientoCava {
   }
 
   /**
-   * Recupera hasta maxRegistros últimas alarmas almacenadas previamente.
+   * Recupera hasta maxRegistros últimas alarmas almacenadas previamente en una lista enlazada.
    * @param maxRegistros Cantidad máxima de alarmas recientes a mantener en memoria.
-   * @return Lista de alarmas recuperadas desde disco.
+   * @return Lista enlazada de alarmas recuperadas desde disco.
    */
-  public ArrayList<AlarmaCava> cargarAlarmas(int maxRegistros) {
-    ArrayList<AlarmaCava> lista = new ArrayList<AlarmaCava>();
+  public ListaEnlazada<AlarmaCava> cargarAlarmas(int maxRegistros) {
+    ListaEnlazada<AlarmaCava> lista = new ListaEnlazada<AlarmaCava>();
     if (!archivoAlarmas.exists()) {
       return lista;
     }
 
-    try (BufferedReader br = new BufferedReader(new FileReader(archivoAlarmas))) {
+    try (BufferedReader br = new BufferedReader(
+      new InputStreamReader(new FileInputStream(archivoAlarmas), StandardCharsets.UTF_8)
+    )) {
       String linea;
       boolean primera = true;
       while ((linea = br.readLine()) != null) {
@@ -123,7 +127,7 @@ class CavaStorage implements IAlmacenamientoCava {
             MotivoAlarma.fromCodigo(Integer.parseInt(partes[5])),
             partes[6]
           );
-          agregarAcotado(lista, alarma, maxRegistros);
+          lista.agregarAcotado(alarma, maxRegistros);
         } catch (NumberFormatException ignored) {
           // Omitir líneas malformadas.
         }
@@ -171,25 +175,25 @@ class CavaStorage implements IAlmacenamientoCava {
   }
 
   /**
-   * Guarda en un archivo .txt el historial de alarmas extraído desde la EEPROM del Arduino.
-   * @param registros Lista de alarmas recuperadas de la EEPROM.
+   * Guarda en un archivo .txt el historial de alarmas extraído desde la EEPROM de la placa.
+   * @param registros Lista enlazada de alarmas recuperadas de la EEPROM.
    * @param fechaExtraccion Fecha y hora en que se realizó la extracción desde Processing.
    * @return true si el archivo se escribió correctamente, false ante error de E/S.
    */
-  public boolean guardarHistorialEepromTxt(ArrayList<AlarmaEepromCava> registros, String fechaExtraccion) {
+  public boolean guardarHistorialEepromTxt(ListaEnlazada<AlarmaEepromCava> registros, String fechaExtraccion) {
     try (PrintWriter out = new PrintWriter(
       new BufferedWriter(
         new OutputStreamWriter(new FileOutputStream(archivoHistorialEepromTxt, false), StandardCharsets.UTF_8)
       )
     )) {
       out.println("========================================================================");
-      out.println("HISTORIAL DE ALARMAS EXTRAÍDO DESDE MEMORIA EEPROM DE ARDUINO");
+      out.println("HISTORIAL DE ALARMAS EXTRAÍDO DESDE MEMORIA EEPROM (ESP32 / ARDUINO)");
       out.println("========================================================================");
       out.println("Fecha de extracción: " + fechaExtraccion);
-      out.println("Cantidad de registros en EEPROM: " + registros.size());
+      out.println("Cantidad de registros en EEPROM: " + registros.tamano());
       out.println("------------------------------------------------------------------------");
-      if (registros.isEmpty()) {
-        out.println("No hay alarmas registradas en la memoria EEPROM del Arduino.");
+      if (registros.estaVacia()) {
+        out.println("No hay alarmas registradas en la memoria EEPROM de la placa.");
       } else {
         for (AlarmaEepromCava reg : registros) {
           out.println(String.format(
@@ -222,23 +226,17 @@ class CavaStorage implements IAlmacenamientoCava {
    */
   private void appendLineaCsv(File archivo, String cabecera, String fila) {
     boolean escribirCabecera = !archivo.exists() || archivo.length() == 0;
-    try (PrintWriter out = new PrintWriter(new BufferedWriter(new FileWriter(archivo, true)))) {
+    try (PrintWriter out = new PrintWriter(
+      new BufferedWriter(
+        new OutputStreamWriter(new FileOutputStream(archivo, true), StandardCharsets.UTF_8)
+      )
+    )) {
       if (escribirCabecera) {
         out.println(cabecera);
       }
       out.println(fila);
     } catch (IOException e) {
       System.err.println("Error al escribir archivo CSV (" + archivo.getName() + "): " + e.getMessage());
-    }
-  }
-
-  /**
-   * Inserta un elemento en la lista descartando el más antiguo si supera el límite.
-   */
-  private <T> void agregarAcotado(ArrayList<T> lista, T item, int maxRegistros) {
-    lista.add(item);
-    if (maxRegistros > 0 && lista.size() > maxRegistros) {
-      lista.remove(0);
     }
   }
 }

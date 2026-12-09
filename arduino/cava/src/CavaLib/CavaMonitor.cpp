@@ -11,7 +11,7 @@
  *
  * 2. MÉTODO SELECCIONADO Y FUNDAMENTO TEÓRICO:
  *    Se aplica Regresión Lineal por Mínimos Cuadrados Ordinarios (OLS) sobre
- *    las últimas N muestras (4 <= N <= 20) almacenadas en el arreglo circular
+ *    las últimas N muestras (4 <= N <= 20) almacenadas en la lista enlazada
  *    _historialRam. Se ajusta la recta T(t) = m*t + b minimizando la suma de
  *    los residuos al cuadrado. La pendiente m representa la tasa de variación
  *    térmica en °C/min y, cuando m > 0.1 °C/min, se extrapola linealmente
@@ -19,11 +19,10 @@
  *    hasta una condición de alarma.
  *
  * 3. CONCLUSIONES:
- *    El algoritmo tiene complejidad O(N) con N <= 20, utiliza memoria local
- *    constante sin asignación dinámica y reutiliza el arreglo circular
- *    existente en CavaMonitor. De este modo, el microcontrolador incorpora
- *    capacidad predictiva y filtrado de tendencia en tiempo real sin hardware
- *    adicional.
+ *    El algoritmo tiene complejidad O(N) con N <= 20, utiliza memoria
+ *    acotada recorriendo la lista enlazada existente en CavaMonitor. De este
+ *    modo, el microcontrolador incorpora capacidad predictiva y filtrado de
+ *    tendencia en tiempo real sin hardware adicional.
  * ============================================================================
  */
 
@@ -34,15 +33,15 @@
 #include <stdlib.h>
 
 namespace {
-/*
- Calcula la dirección base en EEPROM para un índice del log de alarmas.
+/**
+ * @brief Calcula la dirección base en EEPROM para un índice del log de alarmas.
  */
 int direccionRegistroEeprom(uint8_t indice) {
     return (int)sizeof(LimitesAlarma) + ((int)indice * (int)sizeof(RegistroAlarmaEeprom));
 }
 
-/*
- Confirma escritura en EEPROM en arquitecturas que lo requieran (ej. ESP32).
+/**
+ * @brief Confirma escritura en EEPROM en arquitecturas que lo requieran (ej. ESP32).
  */
 void confirmarEeprom() {
 #ifdef ESP32
@@ -50,22 +49,34 @@ void confirmarEeprom() {
 #endif
 }
 
-/*
- Configura el LED integrado de actividad si existe y no colisiona con PIN_DHT.
+/**
+ * @brief Configura los pines de LEDs según la placa (ESP32 OLED o Arduino AVR).
  */
-void configurarLedActividad() {
+void configurarPinesIndicadores() {
+#ifdef ESP32
+    pinMode(PIN_LED_EXTERNO, OUTPUT);
+    pinMode(PIN_LED_PLACA, OUTPUT);
+    pinMode(PIN_BUZZER, OUTPUT);
+#else
+    pinMode(PIN_LED_VERDE, OUTPUT);
+    pinMode(PIN_LED_AMARILLO, OUTPUT);
+    pinMode(PIN_LED_ROJO, OUTPUT);
+    pinMode(PIN_BUZZER, OUTPUT);
 #ifdef LED_BUILTIN
     if (LED_BUILTIN != PIN_DHT) {
         pinMode(LED_BUILTIN, OUTPUT);
     }
 #endif
+#endif
 }
 
-/*
- Enciende o apaga el LED integrado de actividad si está disponible.
+/**
+ * @brief Enciende o apaga el LED de actividad de muestreo sin interferir con el bus I2C del OLED.
  */
 void escribirLedActividad(bool encendido) {
-#ifdef LED_BUILTIN
+#ifdef ESP32
+    digitalWrite(PIN_LED_PLACA, encendido ? HIGH : LOW);
+#elif defined(LED_BUILTIN)
     if (LED_BUILTIN != PIN_DHT) {
         digitalWrite(LED_BUILTIN, encendido ? HIGH : LOW);
     }
@@ -76,36 +87,34 @@ void escribirLedActividad(bool encendido) {
 } // namespace
 
 /**
- * @brief Constructor que inicializa atributos y el objeto DHT11.
+ * @brief Constructor que inicializa atributos, lista enlazada, OLED y el objeto DHT11.
  */
 CavaMonitor::CavaMonitor()
     : _dht(PIN_DHT, DHT11),
+      _historialRam(MAX_HISTORIAL_RAM),
       _estado(ESTADO_INICIO),
       _motivoAlarma(ALARMA_NINGUNA),
-      _indiceRam(0),
-      _cantidadRam(0),
+      _hayLectura(false),
+      _oledSucio(true),
       _ultimoMuestreoMs(0),
       _ultimoParpadeoMs(0),
       _estadoParpadeo(false),
       _alarmaSilenciada(false),
       _erroresConsecutivos(0) {
     _ultimaLectura = {0.0f, 0.0f, 0UL, (uint8_t)ESTADO_INICIO, (uint8_t)ALARMA_NINGUNA};
+    _ultimaAlarma = {false, 0UL, 0.0f, 0.0f, ALARMA_NINGUNA};
 }
 
 /**
- * @brief Inicializa hardware, EEPROM, sensor DHT y protocolo de comunicación.
+ * @brief Inicializa hardware, OLED I2C, EEPROM, sensor DHT y protocolo de comunicación.
  */
 void CavaMonitor::inicializar() {
-    pinMode(PIN_LED_VERDE, OUTPUT);
-    pinMode(PIN_LED_AMARILLO, OUTPUT);
-    pinMode(PIN_LED_ROJO, OUTPUT);
-    pinMode(PIN_BUZZER, OUTPUT);
-    configurarLedActividad();
-
+    configurarPinesIndicadores();
     escribirSalidas(false, true, false, false);
 
 #ifdef ESP32
     EEPROM.begin(512);
+    _oled.inicializar(PIN_OLED_SDA, PIN_OLED_SCL, OLED_I2C_ADDR);
 #endif
     cargarConfiguracionEeprom();
 
@@ -121,7 +130,14 @@ void CavaMonitor::inicializar() {
 
     _ultimoMuestreoMs = millis();
     _ultimoParpadeoMs = _ultimoMuestreoMs;
+    _oledSucio = true;
+
     _protocolo.enviarEvento("BOOT", "CAVA_INICIADA");
+#ifdef ESP32
+    if (!_oled.estaDisponible()) {
+        _protocolo.enviarEvento("ERR", "OLED_NO_DETECTADO");
+    }
+#endif
 }
 
 /**
@@ -136,6 +152,18 @@ void CavaMonitor::actualizar(uint32_t ahoraMs) {
     }
 
     actualizarIndicadores(ahoraMs);
+
+    if (_oledSucio) {
+        _oled.mostrarEstado(
+            _estado,
+            _ultimaLectura,
+            _hayLectura,
+            _limites,
+            _ultimaAlarma,
+            _estadoParpadeo
+        );
+        _oledSucio = false;
+    }
 }
 
 /**
@@ -151,6 +179,7 @@ void CavaMonitor::establecerLimites(float tempMax, float humMax) {
     _limites.humMax = humMax;
     guardarConfiguracionEeprom();
     _protocolo.enviarAckLimites(_limites.tempMax, _limites.humMax);
+    _oledSucio = true;
 
     // Reevaluar inmediatamente si hay una lectura válida reciente.
     if (_estado == ESTADO_MONITOREO || _estado == ESTADO_ALARMA) {
@@ -201,7 +230,7 @@ void CavaMonitor::enviarHistorialEeprom() {
 }
 
 /**
- * @brief Carga configuración previa desde EEPROM o inicializa valores de fábrica.
+ * @brief Carga configuración previa y última alarma desde EEPROM o inicializa valores de fábrica.
  */
 void CavaMonitor::cargarConfiguracionEeprom() {
     EEPROM.get(0, _limites);
@@ -215,6 +244,21 @@ void CavaMonitor::cargarConfiguracionEeprom() {
         _limites.totalAlarmas = 0;
         _limites.indiceSiguienteLog = 0;
         guardarConfiguracionEeprom();
+        _ultimaAlarma = {false, 0UL, 0.0f, 0.0f, ALARMA_NINGUNA};
+        return;
+    }
+
+    if (_limites.totalAlarmas > 0) {
+        uint8_t ultimoIdx = (_limites.indiceSiguienteLog + MAX_REGISTROS_EEPROM - 1) % MAX_REGISTROS_EEPROM;
+        RegistroAlarmaEeprom reg;
+        EEPROM.get(direccionRegistroEeprom(ultimoIdx), reg);
+        if (reg.secuencia > 0 && reg.motivo >= (uint8_t)ALARMA_TEMP_ALTA && reg.motivo <= (uint8_t)ALARMA_AMBAS) {
+            _ultimaAlarma.existe = true;
+            _ultimaAlarma.secuencia = reg.secuencia;
+            _ultimaAlarma.temperatura = reg.tempDecimas / 10.0f;
+            _ultimaAlarma.humedad = reg.humDecimas / 10.0f;
+            _ultimaAlarma.motivo = (MotivoAlarma)reg.motivo;
+        }
     }
 }
 
@@ -227,7 +271,7 @@ void CavaMonitor::guardarConfiguracionEeprom() {
 }
 
 /**
- * @brief Guarda un nuevo evento de alarma en EEPROM en modo append circular.
+ * @brief Guarda un nuevo evento de alarma en EEPROM en modo append circular y actualiza _ultimaAlarma.
  */
 void CavaMonitor::registrarAlarmaEeprom(float temperatura, float humedad, MotivoAlarma motivo) {
     _limites.totalAlarmas++;
@@ -241,10 +285,17 @@ void CavaMonitor::registrarAlarmaEeprom(float temperatura, float humedad, Motivo
     EEPROM.put(direccionRegistroEeprom(_limites.indiceSiguienteLog), reg);
     _limites.indiceSiguienteLog = (_limites.indiceSiguienteLog + 1) % MAX_REGISTROS_EEPROM;
     guardarConfiguracionEeprom();
+
+    _ultimaAlarma.existe = true;
+    _ultimaAlarma.secuencia = reg.secuencia;
+    _ultimaAlarma.temperatura = temperatura;
+    _ultimaAlarma.humedad = humedad;
+    _ultimaAlarma.motivo = motivo;
+    _oledSucio = true;
 }
 
 /**
- * @brief Lee el sensor DHT11, actualiza RAM/FSM y envía telemetría por Serial.
+ * @brief Lee el sensor DHT11, actualiza lista enlazada/FSM/OLED y envía telemetría por Serial.
  */
 void CavaMonitor::ejecutarCicloSensor(uint32_t ahoraMs) {
     escribirLedActividad(true);
@@ -257,6 +308,7 @@ void CavaMonitor::ejecutarCicloSensor(uint32_t ahoraMs) {
         if (_erroresConsecutivos >= MAX_ERRORES_SENSOR && _estado != ESTADO_ERROR_SENSOR) {
             _estado = ESTADO_ERROR_SENSOR;
             _motivoAlarma = ALARMA_NINGUNA;
+            _oledSucio = true;
             _protocolo.enviarEvento("SENSOR_ERR", "FALLO_LECTURA_DHT11");
         }
         escribirLedActividad(false);
@@ -276,6 +328,8 @@ void CavaMonitor::ejecutarCicloSensor(uint32_t ahoraMs) {
     _ultimaLectura.timestampMs = ahoraMs;
     _ultimaLectura.estado = (uint8_t)_estado;
     _ultimaLectura.motivoAlarma = (uint8_t)_motivoAlarma;
+    _hayLectura = true;
+    _oledSucio = true;
 
     agregarLecturaRam(_ultimaLectura);
     evaluarTendenciaLineal();
@@ -307,6 +361,7 @@ void CavaMonitor::evaluarTransiciones(float temp, float hum) {
             _alarmaSilenciada = false;
             registrarAlarmaEeprom(temp, hum, nuevoMotivo);
             _protocolo.enviarEvento("ALARM_ON", "LIMITE_SUPERADO");
+            _oledSucio = true;
         }
     } else if (_estado == ESTADO_ALARMA) {
         bool bajoHisteresis = (temp <= (_limites.tempMax - HISTERESIS_ALARMA)) &&
@@ -316,32 +371,34 @@ void CavaMonitor::evaluarTransiciones(float temp, float hum) {
             _motivoAlarma = ALARMA_NINGUNA;
             _alarmaSilenciada = false;
             _protocolo.enviarEvento("ALARM_OFF", "VALORES_NORMALIZADOS");
+            _oledSucio = true;
         }
     }
 }
 
 /**
- * @brief Inserta una lectura en el contenedor circular de memoria RAM.
+ * @brief Inserta una lectura en la lista enlazada de memoria RAM.
  */
 void CavaMonitor::agregarLecturaRam(const LecturaAmbiental& lectura) {
-    _historialRam[_indiceRam] = lectura;
-    _indiceRam = (_indiceRam + 1) % MAX_HISTORIAL_RAM;
-    if (_cantidadRam < MAX_HISTORIAL_RAM) {
-        _cantidadRam++;
-    }
+    _historialRam.agregar(lectura);
 }
 
 /**
- * @brief Regresión lineal por mínimos cuadrados (OLS) sobre el arreglo circular _historialRam.
+ * @brief Regresión lineal por mínimos cuadrados (OLS) recorriendo la lista enlazada _historialRam.
  */
 void CavaMonitor::evaluarTendenciaLineal() {
+    uint8_t nMuestras = _historialRam.cantidad();
     // Se requieren al menos 4 muestras para estimar una tendencia confiable
-    if (_cantidadRam < 4) {
+    if (nMuestras < 4) {
         return;
     }
 
-    uint8_t inicio = (_cantidadRam < MAX_HISTORIAL_RAM) ? 0 : _indiceRam;
-    uint32_t t0Ms = _historialRam[inicio].timestampMs;
+    const NodoLectura* cabeza = _historialRam.obtenerCabeza();
+    if (cabeza == nullptr) {
+        return;
+    }
+
+    uint32_t t0Ms = cabeza->dato.timestampMs;
 
     float sumT = 0.0f;
     float sumT2 = 0.0f;
@@ -349,11 +406,10 @@ void CavaMonitor::evaluarTendenciaLineal() {
     float sumTY = 0.0f;
     float ultimoT = 0.0f;
 
-    // Recorrer el arreglo circular desde la muestra más antigua hasta la más reciente
-    for (uint8_t i = 0; i < _cantidadRam; i++) {
-        uint8_t idx = (inicio + i) % MAX_HISTORIAL_RAM;
-        float t = (float)(_historialRam[idx].timestampMs - t0Ms) / 60000.0f;
-        float y = _historialRam[idx].temperatura;
+    // Recorrer la lista enlazada desde el nodo más antiguo hasta el más reciente
+    for (const NodoLectura* actual = cabeza; actual != nullptr; actual = actual->siguiente) {
+        float t = (float)(actual->dato.timestampMs - t0Ms) / 60000.0f;
+        float y = actual->dato.temperatura;
 
         sumT += t;
         sumT2 += t * t;
@@ -362,7 +418,7 @@ void CavaMonitor::evaluarTendenciaLineal() {
         ultimoT = t;
     }
 
-    float n = (float)_cantidadRam;
+    float n = (float)nMuestras;
     float denom = (n * sumT2) - (sumT * sumT);
     if (denom <= 1e-6f) {
         return;
@@ -391,14 +447,35 @@ void CavaMonitor::evaluarTendenciaLineal() {
 }
 
 /**
- * @brief Controla los LEDs indicadores de estado y el actuador buzzer.
+ * @brief Controla los LEDs indicadores de estado, el buzzer y el parpadeo en OLED.
  */
 void CavaMonitor::actualizarIndicadores(uint32_t ahoraMs) {
     if ((uint32_t)(ahoraMs - _ultimoParpadeoMs) >= INTERVALO_PARPADEO_MS) {
         _ultimoParpadeoMs = ahoraMs;
         _estadoParpadeo = !_estadoParpadeo;
+        if (_estado == ESTADO_ALARMA) {
+            _oledSucio = true;
+        }
     }
 
+#ifdef ESP32
+    // Con 1 LED externo + LED integrado de la placa se distinguen los 4 estados de la FSM:
+    // INICIO: placa parpadea | MONITOREO: externo fijo | ALARMA: alternan rápido + buzzer | ERROR: ambos parpadean
+    switch (_estado) {
+        case ESTADO_INICIO:
+            escribirSalidas(false, _estadoParpadeo, false, false);
+            break;
+        case ESTADO_MONITOREO:
+            escribirSalidas(true, false, false, false);
+            break;
+        case ESTADO_ALARMA:
+            escribirSalidas(_estadoParpadeo, !_estadoParpadeo, false, _estadoParpadeo && !_alarmaSilenciada);
+            break;
+        case ESTADO_ERROR_SENSOR:
+            escribirSalidas(_estadoParpadeo, _estadoParpadeo, false, false);
+            break;
+    }
+#else
     switch (_estado) {
         case ESTADO_INICIO:
             escribirSalidas(false, true, false, false);
@@ -413,16 +490,24 @@ void CavaMonitor::actualizarIndicadores(uint32_t ahoraMs) {
             escribirSalidas(false, _estadoParpadeo, !_estadoParpadeo, false);
             break;
     }
+#endif
 }
 
 /**
  * @brief Aplica los niveles lógicos a los LEDs y al buzzer.
  */
-void CavaMonitor::escribirSalidas(bool verde, bool amarillo, bool rojo, bool buzzer) {
-    digitalWrite(PIN_LED_VERDE, verde ? HIGH : LOW);
-    digitalWrite(PIN_LED_AMARILLO, amarillo ? HIGH : LOW);
-    digitalWrite(PIN_LED_ROJO, rojo ? HIGH : LOW);
+void CavaMonitor::escribirSalidas(bool ledExterno, bool ledPlaca, bool ledAlarma, bool buzzer) {
+#ifdef ESP32
+    (void)ledAlarma;
+    digitalWrite(PIN_LED_EXTERNO, ledExterno ? HIGH : LOW);
+    digitalWrite(PIN_LED_PLACA, ledPlaca ? HIGH : LOW);
     digitalWrite(PIN_BUZZER, buzzer ? HIGH : LOW);
+#else
+    digitalWrite(PIN_LED_VERDE, ledExterno ? HIGH : LOW);
+    digitalWrite(PIN_LED_AMARILLO, ledPlaca ? HIGH : LOW);
+    digitalWrite(PIN_LED_ROJO, ledAlarma ? HIGH : LOW);
+    digitalWrite(PIN_BUZZER, buzzer ? HIGH : LOW);
+#endif
 }
 
 /**

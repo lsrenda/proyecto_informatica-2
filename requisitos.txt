@@ -1,0 +1,38 @@
+Requisitos mínimos de aprobación
+Para nota base seis (6) el trabajo integrador debe cumplir como mínimo con los siguientes
+requisitos:
+○ Utilizar buenas prácticas de programación.
+○ Comunicación bidireccional entre Arduino - PC.
+○ En la PC desarrollar la interfaz gráfica usando Processing.
+○ Lectura de sensores (por ejemplo: temperatura) o accionar de
+actuadores (por ejemplo: levantar una barrera) desde Arduino.
+○ Indicar en Arduino mediante sus leds los estados principales del
+funcionamiento.
+○ En Arduino y Processing programar el funcionamiento siguiendo el
+modelo de una máquina de estados.
+○ Crear una Clase y utilizarla (En Arduino y en Processing)
+○ Guardar datos en archivos (sea en Arduino o en Processing). Permitir
+recuperar dichos datos para agregar nuevos sin borrar los anteriores
+(modo append)
+○ Manejo en memoria de datos (contenedores de objetos como Array,
+o arreglos de estructuras o listas enlazadas)
+○ El trabajo debe estar versionado usando Git y alojado en un
+repositorio GitHub. Por lo tanto, cada cambio en el código fuente
+debe reflejarse en el repositorio.
+○ En su repositorio Github debe tener al menos dos carpetas: una para
+el código Arduino y otra para el código Processing. Además agregar
+al proyecto un README.md donde describa el mismo.
+○ El grupo debe presentar avances en cada clase.
+○ Deben realizar las entregas en el formato solicitado (documento,
+Github, etc). Revisar cronograma.
+○ Desarrollo e implementación de librería propia: debe armar una
+librería tanto en ARduino como processing, ordenar el código en
+varios archivos, separando declaración de tipos de la lógica
+
+
+TEMA 2 Sensado ambiental
+El Arduino debe tener conectados un sensor de temperatura y otro de humedad
+ambiental. Permitir desde la aplicación processing una temperatura y humedad
+límite como alarma. Cuando se supere dicho valor, mostrar una alarma.
+Almacenar en archivos tanto los datos que envie el Arduino como las alarmas
+generadas

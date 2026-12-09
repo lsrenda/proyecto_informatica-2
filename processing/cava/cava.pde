@@ -88,13 +88,15 @@ void mousePressed() {
 }
 
 /**
- * Atajos de teclado útiles para pruebas rápidas.
+ * Atajos de teclado útiles para pruebas rápidas ('S' simulación, 'R' refrescar puertos, 'P' ping).
  */
 void keyPressed() {
   if (key == 's' || key == 'S') {
     logica.alternarSimulacion();
   } else if (key == 'r' || key == 'R') {
     refrescarPuertos();
+  } else if (key == 'p' || key == 'P') {
+    logica.verificarConexion();
   }
 }
 

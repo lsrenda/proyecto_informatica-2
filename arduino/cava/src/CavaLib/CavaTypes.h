@@ -7,13 +7,22 @@
 // Configuración de hardware y temporización
 // ============================================================================
 
-/** Pin de datos del sensor DHT11 y pines de LEDs/actuador según arquitectura. */
+/** Dimensiones y dirección I2C del display OLED SSD1306. */
+static const uint8_t OLED_ANCHO = 128;
+static const uint8_t OLED_ALTO = 64;
+static const uint8_t OLED_I2C_ADDR = 0x3C;
+static const int8_t OLED_RESET_PIN = -1;
+
+/** Pin de datos del sensor DHT11, OLED I2C, LEDs y actuador según arquitectura. */
 #ifdef ESP32
-static const uint8_t PIN_DHT = 4;
-static const uint8_t PIN_LED_VERDE = 18;
-static const uint8_t PIN_LED_AMARILLO = 19;
-static const uint8_t PIN_LED_ROJO = 21;
-static const uint8_t PIN_BUZZER = 22;
+// Módulo Wemos / Lolin ESP32 con OLED integrado y porta-batería 18650 (sin batería, alimentación USB).
+static const uint8_t PIN_OLED_SDA = 5;
+static const uint8_t PIN_OLED_SCL = 4;
+
+static const uint8_t PIN_DHT = 25;
+static const uint8_t PIN_LED_EXTERNO = 26;
+static const uint8_t PIN_LED_PLACA = 16;
+static const uint8_t PIN_BUZZER = 13;
 #else
 static const uint8_t PIN_DHT = 2;
 static const uint8_t PIN_LED_VERDE = 8;
@@ -33,7 +42,7 @@ static const uint32_t INTERVALO_LECTURA_MS = 2000UL;
 static const uint32_t INTERVALO_PARPADEO_MS = 350UL;
 static const uint8_t MAX_ERRORES_SENSOR = 3;
 
-/** Capacidad del contenedor en memoria (arreglo circular). */
+/** Capacidad máxima de la lista enlazada en memoria RAM. */
 static const uint8_t MAX_HISTORIAL_RAM = 20;
 
 /** Configuración de persistencia en EEPROM. */
@@ -80,7 +89,7 @@ struct LimitesAlarma {
 };
 
 /**
- * @brief Muestra ambiental almacenada en el arreglo en memoria RAM.
+ * @brief Muestra ambiental almacenada en la lista enlazada de memoria RAM.
  */
 struct LecturaAmbiental {
     float temperatura;
@@ -88,6 +97,25 @@ struct LecturaAmbiental {
     uint32_t timestampMs;
     uint8_t estado;
     uint8_t motivoAlarma;
+};
+
+/**
+ * @brief Nodo de la lista enlazada simple para almacenar lecturas ambientales en RAM.
+ */
+struct NodoLectura {
+    LecturaAmbiental dato;
+    NodoLectura* siguiente;
+};
+
+/**
+ * @brief Resumen de la última alarma ocurrida (activa o recuperada de EEPROM) para mostrar en OLED.
+ */
+struct UltimaAlarma {
+    bool existe;
+    uint32_t secuencia;
+    float temperatura;
+    float humedad;
+    MotivoAlarma motivo;
 };
 
 /**

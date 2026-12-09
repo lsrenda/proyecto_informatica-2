@@ -22,7 +22,6 @@ class CavaLogic {
 
   private final ListaEnlazada<LecturaCava> lecturas;
   private final ListaEnlazada<AlarmaCava> alarmas;
-  private final ListaEnlazada<AlarmaEepromCava> bufferHistorialEeprom;
 
   private EstadoApp estadoApp;
   private EstadoArduino estadoArduino;
@@ -34,7 +33,6 @@ class CavaLogic {
   private float humedadActual;
   private boolean hayLectura;
   private boolean pendienteSincronizarLimites;
-  private boolean extrayendoHistorialEeprom;
   private String ultimoMensajeSistema;
   private String ultimaTendencia;
   private long ultimoTimestampSimMs;
@@ -53,7 +51,6 @@ class CavaLogic {
     this.canalSerial = canalSerial;
     this.lecturas = almacenamiento.cargarLecturas(MAX_LECTURAS_MEMORIA);
     this.alarmas = almacenamiento.cargarAlarmas(MAX_ALARMAS_MEMORIA);
-    this.bufferHistorialEeprom = new ListaEnlazada<AlarmaEepromCava>();
 
     this.estadoApp = EstadoApp.DESCONECTADO;
     this.estadoArduino = EstadoArduino.INICIO;
@@ -61,7 +58,6 @@ class CavaLogic {
     this.limites = new LimitesCava(35.0f, 75.0f);
     this.limitesEditables = new LimitesCava(35.0f, 75.0f);
     this.pendienteSincronizarLimites = false;
-    this.extrayendoHistorialEeprom = false;
     this.ultimoMensajeSistema = "Listo. Historial recuperado (" + lecturas.tamano() + " lecturas, " + alarmas.tamano() + " alarmas).";
     this.ultimaTendencia = "Tendencia térmica: esperando >= 4 muestras";
     this.ultimoTimestampSimMs = 0;
@@ -143,8 +139,6 @@ class CavaLogic {
       procesarAckLimites(linea.substring(11));
     } else if (linea.startsWith("EVENT,")) {
       procesarTramaEvento(linea.substring(6));
-    } else if (linea.startsWith("HIST,")) {
-      procesarTramaHistorialEeprom(linea.substring(5));
     } else if (linea.equals("PONG")) {
       ultimoMensajeSistema = "Comunicación bidireccional verificada (PONG).";
     }
@@ -156,8 +150,10 @@ class CavaLogic {
    * @param deltaHum Incremento/decremento de humedad límite (%).
    */
   public void ajustarLimitesEditables(float deltaTemp, float deltaHum) {
-    limitesEditables.tempMax = clamp(round1(limitesEditables.tempMax + deltaTemp), 0.0f, 50.0f);
-    limitesEditables.humMax = clamp(round1(limitesEditables.humMax + deltaHum), 20.0f, 99.0f);
+    float nuevaT = Math.round((limitesEditables.tempMax + deltaTemp) * 10.0f) / 10.0f;
+    float nuevaH = Math.round((limitesEditables.humMax + deltaHum) * 10.0f) / 10.0f;
+    limitesEditables.tempMax = constrain(nuevaT, 0.0f, 50.0f);
+    limitesEditables.humMax = constrain(nuevaH, 20.0f, 99.0f);
   }
 
   /**
@@ -201,20 +197,6 @@ class CavaLogic {
       ultimoMensajeSistema = "Solicitud para silenciar alarma enviada al ESP32.";
     } else if (estadoApp == EstadoApp.MODO_SIMULACION) {
       ultimoMensajeSistema = "Alarma reconocida en modo simulación.";
-    }
-  }
-
-  /**
-   * Solicita al ESP32 / Arduino los eventos de alarma persistidos en su EEPROM para guardarlos en TXT.
-   */
-  public void solicitarHistorialEeprom() {
-    if (canalSerial.estaConectado()) {
-      bufferHistorialEeprom.limpiar();
-      extrayendoHistorialEeprom = true;
-      canalSerial.enviarLinea("GET_HIST");
-      ultimoMensajeSistema = "Solicitando historial de alarmas en EEPROM al ESP32...";
-    } else {
-      ultimoMensajeSistema = "Requiere conexión serie con el ESP32 para extraer la EEPROM.";
     }
   }
 
@@ -282,19 +264,14 @@ class CavaLogic {
   }
 
   /**
-   * Procesa un evento recibido desde el ESP32 y exporta el TXT al finalizar la extracción EEPROM.
+   * Procesa un evento recibido desde el ESP32.
    */
   private void procesarTramaEvento(String payload) {
     String[] p = payload.split(",", 2);
     String codigo = p[0];
     String detalle = (p.length > 1) ? p[1] : "";
 
-    if (codigo.equals("HIST_END")) {
-      finalizarExtraccionEepromTxt(false);
-    } else if (codigo.equals("HIST_EMPTY")) {
-      bufferHistorialEeprom.limpiar();
-      finalizarExtraccionEepromTxt(true);
-    } else if (codigo.equals("TREND")) {
+    if (codigo.equals("TREND")) {
       ultimaTendencia = "Tendencia: " + detalle.replace(';', ' ').replace('_', ' ');
     } else if (codigo.equals("BOOT")) {
       ultimoMensajeSistema = "ESP32 iniciado correctamente.";
@@ -317,57 +294,12 @@ class CavaLogic {
   }
 
   /**
-   * Guarda en archivo TXT los registros extraídos desde la EEPROM del ESP32.
-   */
-  private void finalizarExtraccionEepromTxt(boolean vacio) {
-    extrayendoHistorialEeprom = false;
-    String ahora = formatoFecha.format(new Date());
-    boolean ok = almacenamiento.guardarHistorialEepromTxt(bufferHistorialEeprom, ahora);
-    String nombreTxt = almacenamiento.getNombreArchivoHistorialEepromTxt();
-
-    if (ok) {
-      if (vacio || bufferHistorialEeprom.estaVacia()) {
-        ultimoMensajeSistema = "EEPROM sin alarmas registradas. Reporte guardado en " + nombreTxt + ".";
-      } else {
-        ultimoMensajeSistema = "Historial EEPROM guardado en " + nombreTxt + " (" + bufferHistorialEeprom.tamano() + " alarmas).";
-      }
-      println(ultimoMensajeSistema);
-    } else {
-      ultimoMensajeSistema = "Error al guardar el historial EEPROM en " + nombreTxt + ".";
-    }
-  }
-
-  /**
-   * Procesa una entrada del historial circular almacenado en EEPROM.
-   */
-  private void procesarTramaHistorialEeprom(String payload) {
-    String[] p = payload.split(",");
-    if (p.length < 4) {
-      return;
-    }
-    try {
-      int seq = Integer.parseInt(p[0]);
-      float temp = Float.parseFloat(p[1]);
-      float hum = Float.parseFloat(p[2]);
-      MotivoAlarma motivo = MotivoAlarma.fromCodigo(Integer.parseInt(p[3]));
-      if (!extrayendoHistorialEeprom) {
-        bufferHistorialEeprom.limpiar();
-        extrayendoHistorialEeprom = true;
-      }
-      bufferHistorialEeprom.agregar(new AlarmaEepromCava(seq, temp, hum, motivo));
-      ultimoMensajeSistema = "EEPROM #" + seq + ": " + temp + "°C / " + hum + "% (" + motivo.getDescripcion() + ")";
-      println(ultimoMensajeSistema);
-    } catch (NumberFormatException ignored) {
-    }
-  }
-
-  /**
    * Genera una lectura simulada cuando la aplicación está en MODO_SIMULACION.
    */
   private void generarMuestraSimulada() {
     faseSimulacion += 0.35;
-    float temp = round1(24.5f + 12.0f * (float)Math.sin(faseSimulacion));
-    float hum = round1(66.0f + 12.0f * (float)Math.cos(faseSimulacion * 0.7));
+    float temp = Math.round((24.5f + 12.0f * (float)Math.sin(faseSimulacion)) * 10.0f) / 10.0f;
+    float hum = Math.round((66.0f + 12.0f * (float)Math.cos(faseSimulacion * 0.7)) * 10.0f) / 10.0f;
 
     boolean sobreT = temp > limites.tempMax;
     boolean sobreH = hum > limites.humMax;
@@ -428,20 +360,6 @@ class CavaLogic {
       almacenamiento.guardarAlarma(alarma);
       ultimoMensajeSistema = "ALARMA (" + motivo.getDescripcion() + ") registrada en CSV.";
     }
-  }
-
-  /**
-   * Acota un valor flotante dentro del rango [min, max].
-   */
-  private float clamp(float v, float min, float max) {
-    return Math.max(min, Math.min(max, v));
-  }
-
-  /**
-   * Redondea un flotante a un decimal.
-   */
-  private float round1(float v) {
-    return Math.round(v * 10.0f) / 10.0f;
   }
 
   // ========================================================================

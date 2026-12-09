@@ -12,17 +12,17 @@ static const uint8_t SERIAL_BUFFER_SIZE = 64;
 typedef void (*CallbackLimites)(float tempMax, float humMax, void* contexto);
 
 /**
- * @brief Callback invocado para comandos simples sin parámetros (ACK, STATUS, HIST, PING).
+ * @brief Callback invocado para comandos simples sin parámetros (ACK_ALARM, GET_STATUS).
  */
 typedef void (*CallbackComandoSimple)(void* contexto);
 
 /**
- * @brief Gestiona la comunicación serie bidireccional entre Arduino y Processing.
+ * @brief Gestiona la comunicación serie bidireccional entre el ESP32 y Processing.
  */
 class ProtocoloSerial {
 public:
     /**
-     * @brief Constructor del gestor de protocolo serie.
+     * @brief Constructor por defecto de ProtocoloSerial.
      */
     ProtocoloSerial();
 
@@ -38,14 +38,12 @@ public:
      * @param onLimites Función para comando SET_LIMITS.
      * @param onAckAlarma Función para comando ACK_ALARM.
      * @param onGetStatus Función para comando GET_STATUS.
-     * @param onGetHist Función para comando GET_HIST.
      */
     void configurarCallbacks(
         void* contexto,
         CallbackLimites onLimites,
         CallbackComandoSimple onAckAlarma,
-        CallbackComandoSimple onGetStatus,
-        CallbackComandoSimple onGetHist
+        CallbackComandoSimple onGetStatus
     );
 
     /**
@@ -61,17 +59,11 @@ public:
     void enviarTelemetria(const LecturaAmbiental& lectura, const LimitesAlarma& limites);
 
     /**
-     * @brief Envía una notificación de evento (inicio, cambio de estado, alarma).
+     * @brief Envía una notificación de evento (inicio, cambio de estado, alarma, tendencia).
      * @param codigo Identificador corto del evento.
      * @param detalle Texto descriptivo del evento.
      */
     void enviarEvento(const char* codigo, const char* detalle);
-
-    /**
-     * @brief Envía un registro histórico recuperado desde la EEPROM.
-     * @param reg Registro almacenado en EEPROM.
-     */
-    void enviarRegistroHistorico(const RegistroAlarmaEeprom& reg);
 
     /**
      * @brief Envía confirmación de límites actualizados.
@@ -87,7 +79,6 @@ private:
     CallbackLimites _onLimites;
     CallbackComandoSimple _onAckAlarma;
     CallbackComandoSimple _onGetStatus;
-    CallbackComandoSimple _onGetHist;
 
     /**
      * @brief Interpreta y ejecuta un comando completo recibido por Serial.

@@ -1,13 +1,10 @@
 #ifndef DISPLAY_OLED_H
 #define DISPLAY_OLED_H
 
-#include "CavaTypes.h"
-
-#ifdef ESP32
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
 #include <Wire.h>
-#endif
+#include "CavaTypes.h"
 
 /**
  * @brief Gestiona la pantalla OLED I2C SSD1306 (128x64) del módulo ESP32.
@@ -43,7 +40,7 @@ public:
      * @param lectura Última lectura del DHT11.
      * @param hayLectura true si ya se obtuvo al menos una lectura válida.
      * @param limites Límites de alarma configurados.
-     * @param ultimaAlarma Información de la última alarma (activa o histórica de EEPROM).
+     * @param ultimaAlarma Información de la última alarma (activa o recuperada de EEPROM).
      * @param parpadeo Fase actual de parpadeo para resaltar alarmas activas.
      */
     void mostrarEstado(
@@ -57,8 +54,6 @@ public:
 
 private:
     bool _disponible;
-
-#ifdef ESP32
     Adafruit_SSD1306 _display;
 
     /**
@@ -70,7 +65,6 @@ private:
      * @brief Devuelve el texto de la razón de la alarma para la línea inferior del OLED.
      */
     const char* textoRazonAlarma(MotivoAlarma motivo) const;
-#endif
 };
 
 #endif // DISPLAY_OLED_H

@@ -10,8 +10,7 @@ ProtocoloSerial::ProtocoloSerial()
       _contexto(nullptr),
       _onLimites(nullptr),
       _onAckAlarma(nullptr),
-      _onGetStatus(nullptr),
-      _onGetHist(nullptr) {
+      _onGetStatus(nullptr) {
     _buffer[0] = '\0';
 }
 
@@ -30,14 +29,12 @@ void ProtocoloSerial::configurarCallbacks(
     void* contexto,
     CallbackLimites onLimites,
     CallbackComandoSimple onAckAlarma,
-    CallbackComandoSimple onGetStatus,
-    CallbackComandoSimple onGetHist
+    CallbackComandoSimple onGetStatus
 ) {
     _contexto = contexto;
     _onLimites = onLimites;
     _onAckAlarma = onAckAlarma;
     _onGetStatus = onGetStatus;
-    _onGetHist = onGetHist;
 }
 
 /**
@@ -58,7 +55,6 @@ void ProtocoloSerial::procesarEntrada() {
         } else if (_indice < (SERIAL_BUFFER_SIZE - 1)) {
             _buffer[_indice++] = c;
         } else {
-            // Desborde de línea: reiniciar acumulador para evitar tramas corruptas.
             _indice = 0;
             enviarEvento("ERR", "LINEA_EXCEDIDA");
         }
@@ -78,9 +74,8 @@ void ProtocoloSerial::interpretarLinea(char* linea) {
             return;
         }
         *coma = '\0';
-        char* pHum = coma + 1;
         float tempMax = (float)atof(pTemp);
-        float humMax = (float)atof(pHum);
+        float humMax = (float)atof(coma + 1);
         if (_onLimites != nullptr) {
             _onLimites(tempMax, humMax, _contexto);
         }
@@ -91,10 +86,6 @@ void ProtocoloSerial::interpretarLinea(char* linea) {
     } else if (strcmp(linea, "GET_STATUS") == 0) {
         if (_onGetStatus != nullptr) {
             _onGetStatus(_contexto);
-        }
-    } else if (strcmp(linea, "GET_HIST") == 0) {
-        if (_onGetHist != nullptr) {
-            _onGetHist(_contexto);
         }
     } else if (strcmp(linea, "PING") == 0) {
         Serial.println(F("PONG"));
@@ -129,20 +120,6 @@ void ProtocoloSerial::enviarEvento(const char* codigo, const char* detalle) {
     Serial.print(codigo);
     Serial.print(',');
     Serial.println(detalle);
-}
-
-/**
- * @brief Envía un registro histórico recuperado de la memoria no volátil.
- */
-void ProtocoloSerial::enviarRegistroHistorico(const RegistroAlarmaEeprom& reg) {
-    Serial.print(F("HIST,"));
-    Serial.print(reg.secuencia);
-    Serial.print(',');
-    Serial.print(reg.tempDecimas / 10.0f, 1);
-    Serial.print(',');
-    Serial.print(reg.humDecimas / 10.0f, 1);
-    Serial.print(',');
-    Serial.println(reg.motivo);
 }
 
 /**

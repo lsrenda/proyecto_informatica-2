@@ -6,19 +6,14 @@
  * @brief Constructor que prepara la instancia SSD1306 en 128x64 sin reset externo.
  */
 DisplayOled::DisplayOled()
-    : _disponible(false)
-#ifdef ESP32
-      ,
-      _display(OLED_ANCHO, OLED_ALTO, &Wire, OLED_RESET_PIN)
-#endif
-{
+    : _disponible(false),
+      _display(OLED_ANCHO, OLED_ALTO, &Wire, OLED_RESET_PIN) {
 }
 
 /**
  * @brief Configura Wire con los pines del OLED integrado y dibuja pantalla de arranque.
  */
 bool DisplayOled::inicializar(uint8_t pinSda, uint8_t pinScl, uint8_t direccionI2c) {
-#ifdef ESP32
     Wire.begin(pinSda, pinScl);
     if (!_display.begin(SSD1306_SWITCHCAPVCC, direccionI2c, false, false)) {
         _disponible = false;
@@ -26,7 +21,7 @@ bool DisplayOled::inicializar(uint8_t pinSda, uint8_t pinScl, uint8_t direccionI
     }
 
     _disponible = true;
-    _display.setRotation(2);  // Invierte la pantalla 180° respecto a la orientación base
+    _display.setRotation(2); // Invierte la pantalla 180° respecto a la orientación base
     _display.cp437(true);
     _display.clearDisplay();
     _display.setTextWrap(false);
@@ -42,13 +37,6 @@ bool DisplayOled::inicializar(uint8_t pinSda, uint8_t pinScl, uint8_t direccionI
     _display.println(F("Alimentacion: USB"));
     _display.display();
     return true;
-#else
-    (void)pinSda;
-    (void)pinScl;
-    (void)direccionI2c;
-    _disponible = false;
-    return false;
-#endif
 }
 
 /**
@@ -69,7 +57,6 @@ void DisplayOled::mostrarEstado(
     const UltimaAlarma& ultimaAlarma,
     bool parpadeo
 ) {
-#ifdef ESP32
     if (!_disponible) {
         return;
     }
@@ -114,18 +101,15 @@ void DisplayOled::mostrarEstado(
         snprintf(strHum, sizeof(strHum), "--.-");
     }
 
-    // Temperatura en fuente grande + símbolo °C
     _display.setTextSize(2);
     _display.setCursor(2, 24);
     _display.print(strTemp);
     _display.setTextSize(1);
-    _display.write((uint8_t)248); // Carácter CP437 para '°'
+    _display.write((uint8_t)248); // Símbolo '°' en CP437
     _display.print('C');
 
-    // Separador vertical entre Temp y Hum
     _display.drawFastVLine(65, 14, 26, SSD1306_WHITE);
 
-    // Humedad en fuente grande + símbolo %
     _display.setTextSize(2);
     _display.setCursor(70, 24);
     _display.print(strHum);
@@ -167,17 +151,8 @@ void DisplayOled::mostrarEstado(
     }
 
     _display.display();
-#else
-    (void)estado;
-    (void)lectura;
-    (void)hayLectura;
-    (void)limites;
-    (void)ultimaAlarma;
-    (void)parpadeo;
-#endif
 }
 
-#ifdef ESP32
 /**
  * @brief Convierte el enum EstadoSistema en una etiqueta compacta para el OLED.
  */
@@ -212,4 +187,3 @@ const char* DisplayOled::textoRazonAlarma(MotivoAlarma motivo) const {
             return "Sin alarma";
     }
 }
-#endif

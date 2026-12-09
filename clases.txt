@@ -20,41 +20,41 @@ B) DisplayOled (DisplayOled.h / DisplayOled.cpp)
 
 C) ProtocoloSerial (ProtocoloSerial.h / ProtocoloSerial.cpp)
 - Encapsula la comunicación serie bidireccional (9600 bps) sin bloquear el loop().
-- Recibe y decodifica SET_LIMITS, ACK_ALARM, GET_STATUS, GET_HIST y PING mediante
+- Recibe y decodifica SET_LIMITS, ACK_ALARM, GET_STATUS y PING mediante
   callbacks hacia CavaMonitor.
-- Envía tramas DATA, EVENT, HIST y ACK,LIMITS hacia Processing.
+- Envía tramas DATA, EVENT y ACK,LIMITS hacia Processing.
 
 D) CavaMonitor (CavaMonitor.h / CavaMonitor.cpp)
 - Clase controladora principal que coordina:
   * Sensor DHT11 (GPIO 25 en ESP32)
   * Máquina de estados (ESTADO_INICIO, ESTADO_MONITOREO, ESTADO_ALARMA, ESTADO_ERROR_SENSOR)
-  * Lista enlazada _historialRam (ListaLecturas) y regresión lineal por mínimos cuadrados
-  * Persistencia en EEPROM (límites + registro circular de últimas 16 alarmas + recuperación
-    de _ultimaAlarma al iniciar)
+  * Lista enlazada _historialRam (ListaLecturas) y cálculo de tendencia térmica simple
+    (pendiente directa ΔT / Δt entre la muestra cabeza y la muestra cola)
+  * Persistencia en EEPROM (límites y recuperación de _ultimaAlarma al iniciar)
   * Indicadores físicos (LED externo GPIO 26, LED de placa GPIO 16, buzzer GPIO 13 y OLED)
 
 E) Tipos de datos puros (CavaTypes.h)
 - Enumeraciones EstadoSistema y MotivoAlarma.
-- Estructuras LimitesAlarma, LecturaAmbiental, NodoLectura, RegistroAlarmaEeprom y UltimaAlarma.
+- Estructuras LimitesAlarma, LecturaAmbiental, NodoLectura y UltimaAlarma.
 
 
 2. CLASES EN PROCESSING (processing/cava/)
 ------------------------------------------
 
 A) ListaEnlazada<T> y NodoLista<T> (CavaTypes.pde)
-- Lista enlazada simple genérica e iterable propia para almacenar lecturas ambientales,
-  eventos de alarma y registros extraídos de la EEPROM.
+- Lista enlazada simple genérica e iterable propia para almacenar lecturas ambientales
+  y eventos de alarma.
 - Métodos principales: agregar(), agregarAcotado(), eliminarPrimero(), obtener(),
   obtenerUltimo(), limpiar(), tamano(), estaVacia(), iterator().
 
 B) CavaTypes.pde (Declaración de tipos e interfaces)
 - Enumeraciones: EstadoApp, EstadoArduino, MotivoAlarma.
-- Clases de datos: LimitesCava, LecturaCava, AlarmaCava, AlarmaEepromCava.
+- Clases de datos: LimitesCava, LecturaCava, AlarmaCava.
 - Interfaces: IAlmacenamientoCava, ICanalSerialCava.
 
 C) CavaStorage (CavaStorage.pde)
-- Implementa IAlmacenamientoCava para persistencia CSV en modo append (UTF-8),
-  recuperación de historiales en ListaEnlazada al iniciar y exportación de EEPROM a TXT.
+- Implementa IAlmacenamientoCava para persistencia CSV en modo append (UTF-8)
+  y recuperación de historiales en ListaEnlazada al iniciar.
 
 D) CavaLogic (CavaLogic.pde)
 - Implementa la máquina de estados de la aplicación, decodificación de tramas serie,

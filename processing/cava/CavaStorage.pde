@@ -19,21 +19,19 @@ import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 
 /**
- * Gestor de persistencia CSV en modo append y exportación TXT para la cava.
+ * Gestor de persistencia CSV en modo append para la cava.
  */
 class CavaStorage implements IAlmacenamientoCava {
 
   private static final String CABECERA_LECTURAS = "fecha_hora,temperatura_c,humedad_pct,estado_arduino,motivo_alarma";
   private static final String CABECERA_ALARMAS = "fecha_hora,temperatura_c,humedad_pct,temp_limite_c,hum_limite_pct,motivo,origen";
-  private static final String NOMBRE_ARCHIVO_EEPROM_TXT = "historial_alarmas_eeprom.txt";
 
   private final File archivoLecturas;
   private final File archivoAlarmas;
-  private final File archivoHistorialEepromTxt;
 
   /**
    * Crea el gestor de archivos en la carpeta de datos indicada.
-   * @param carpetaDatos Directorio donde se guardarán los CSV y el TXT extraído de EEPROM.
+   * @param carpetaDatos Directorio donde se guardarán los CSV.
    */
   CavaStorage(File carpetaDatos) {
     if (!carpetaDatos.exists()) {
@@ -41,7 +39,6 @@ class CavaStorage implements IAlmacenamientoCava {
     }
     this.archivoLecturas = new File(carpetaDatos, "lecturas_cava.csv");
     this.archivoAlarmas = new File(carpetaDatos, "alarmas_cava.csv");
-    this.archivoHistorialEepromTxt = new File(carpetaDatos, NOMBRE_ARCHIVO_EEPROM_TXT);
   }
 
   /**
@@ -172,53 +169,6 @@ class CavaStorage implements IAlmacenamientoCava {
       alarma.origen
     );
     appendLineaCsv(archivoAlarmas, CABECERA_ALARMAS, fila);
-  }
-
-  /**
-   * Guarda en un archivo .txt el historial de alarmas extraído desde la EEPROM de la placa.
-   * @param registros Lista enlazada de alarmas recuperadas de la EEPROM.
-   * @param fechaExtraccion Fecha y hora en que se realizó la extracción desde Processing.
-   * @return true si el archivo se escribió correctamente, false ante error de E/S.
-   */
-  public boolean guardarHistorialEepromTxt(ListaEnlazada<AlarmaEepromCava> registros, String fechaExtraccion) {
-    try (PrintWriter out = new PrintWriter(
-      new BufferedWriter(
-        new OutputStreamWriter(new FileOutputStream(archivoHistorialEepromTxt, false), StandardCharsets.UTF_8)
-      )
-    )) {
-      out.println("========================================================================");
-      out.println("HISTORIAL DE ALARMAS EXTRAÍDO DESDE MEMORIA EEPROM (ESP32 / ARDUINO)");
-      out.println("========================================================================");
-      out.println("Fecha de extracción: " + fechaExtraccion);
-      out.println("Cantidad de registros en EEPROM: " + registros.tamano());
-      out.println("------------------------------------------------------------------------");
-      if (registros.estaVacia()) {
-        out.println("No hay alarmas registradas en la memoria EEPROM de la placa.");
-      } else {
-        for (AlarmaEepromCava reg : registros) {
-          out.println(String.format(
-            Locale.US,
-            "Alarma #%d | Temperatura: %.1f °C | Humedad: %.1f %% | Motivo: %s",
-            reg.secuencia,
-            reg.temperatura,
-            reg.humedad,
-            reg.motivo.getDescripcion()
-          ));
-        }
-      }
-      out.println("========================================================================");
-      return true;
-    } catch (IOException e) {
-      System.err.println("Error al guardar historial EEPROM en TXT (" + archivoHistorialEepromTxt.getName() + "): " + e.getMessage());
-      return false;
-    }
-  }
-
-  /**
-   * @return Nombre del archivo TXT donde se exporta el historial EEPROM.
-   */
-  public String getNombreArchivoHistorialEepromTxt() {
-    return NOMBRE_ARCHIVO_EEPROM_TXT;
   }
 
   /**

@@ -8,11 +8,11 @@
 #include "ProtocoloSerial.h"
 
 /**
- * @brief Clase principal de control ambiental para la cava (ESP32 + OLED / Arduino).
+ * @brief Clase principal de control ambiental para la cava (ESP32 + OLED).
  *
  * Coordina la lectura del sensor DHT11, la máquina de estados, el historial en
- * lista enlazada en RAM, la persistencia en EEPROM, los LEDs/buzzer, el display
- * OLED y la comunicación bidireccional con Processing.
+ * lista enlazada en RAM, la persistencia de límites y última alarma en EEPROM,
+ * los LEDs/buzzer, el display OLED y la comunicación bidireccional con Processing.
  */
 class CavaMonitor {
 public:
@@ -49,11 +49,6 @@ public:
      */
     void enviarEstadoActual();
 
-    /**
-     * @brief Recupera y envía por Serial los eventos de alarma guardados en EEPROM.
-     */
-    void enviarHistorialEeprom();
-
 private:
     DHT _dht;
     ProtocoloSerial _protocolo;
@@ -76,22 +71,14 @@ private:
     uint8_t _erroresConsecutivos;
 
     /**
-     * @brief Carga límites, contadores y última alarma desde EEPROM, o inicializa valores por defecto.
+     * @brief Carga límites y última alarma desde EEPROM, o inicializa valores por defecto.
      */
     void cargarConfiguracionEeprom();
 
     /**
-     * @brief Persiste la estructura de configuración y contadores en EEPROM.
+     * @brief Persiste los límites configurados y la última alarma en EEPROM.
      */
-    void guardarConfiguracionEeprom();
-
-    /**
-     * @brief Agrega una alarma al registro circular en EEPROM sin borrar las anteriores.
-     * @param temperatura Temperatura medida al momento de la alarma.
-     * @param humedad Humedad medida al momento de la alarma.
-     * @param motivo Código del motivo de alarma.
-     */
-    void registrarAlarmaEeprom(float temperatura, float humedad, MotivoAlarma motivo);
+    void guardarEstadoEeprom();
 
     /**
      * @brief Realiza la lectura del sensor DHT11 y actualiza la máquina de estados.
@@ -107,16 +94,10 @@ private:
     void evaluarTransiciones(float temp, float hum);
 
     /**
-     * @brief Almacena una lectura en la lista enlazada de memoria RAM.
-     * @param lectura Estructura con la medición a guardar.
+     * @brief Calcula la tasa de cambio térmica (°C/min) entre la primera y última muestra
+     *        de la lista enlazada y estima los minutos restantes hasta el límite.
      */
-    void agregarLecturaRam(const LecturaAmbiental& lectura);
-
-    /**
-     * @brief Calcula la tendencia térmica (°C/min) por mínimos cuadrados recorriendo la lista enlazada
-     *        y estima los minutos restantes hasta superar el límite de temperatura.
-     */
-    void evaluarTendenciaLineal();
+    void evaluarTendencia();
 
     /**
      * @brief Actualiza los LEDs de estado y el buzzer según el estado actual de la FSM.
@@ -125,19 +106,17 @@ private:
     void actualizarIndicadores(uint32_t ahoraMs);
 
     /**
-     * @brief Fija el estado eléctrico de los LEDs indicadores y el buzzer según la placa.
-     * @param ledExterno Estado del LED externo (o verde en AVR).
-     * @param ledPlaca Estado del LED integrado (o amarillo en AVR).
-     * @param ledAlarma Estado del LED rojo de alarma (solo AVR).
-     * @param buzzer Estado del actuador acústico.
+     * @brief Fija el estado eléctrico de los LEDs indicadores y el buzzer.
+     * @param ledExterno Estado del LED externo (GPIO 26).
+     * @param ledPlaca Estado del LED integrado en placa (GPIO 16).
+     * @param buzzer Estado del buzzer activo (GPIO 13).
      */
-    void escribirSalidas(bool ledExterno, bool ledPlaca, bool ledAlarma, bool buzzer);
+    void escribirSalidas(bool ledExterno, bool ledPlaca, bool buzzer);
 
     // Adaptadores estáticos para callbacks de ProtocoloSerial.
     static void onLimitesCallback(float tempMax, float humMax, void* ctx);
     static void onAckAlarmaCallback(void* ctx);
     static void onGetStatusCallback(void* ctx);
-    static void onGetHistCallback(void* ctx);
 };
 
 #endif // CAVA_MONITOR_H

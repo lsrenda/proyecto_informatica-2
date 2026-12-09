@@ -66,7 +66,6 @@ class CavaUI {
   private final BotonUI btnPuerto;
   private final BotonUI btnConectar;
   private final BotonUI btnSimulacion;
-  private final BotonUI btnHistEeprom;
 
   private final BotonUI btnTempMenos;
   private final BotonUI btnTempMas;
@@ -84,10 +83,9 @@ class CavaUI {
   CavaUI(CavaLogic logica) {
     this.logica = logica;
 
-    btnPuerto = new BotonUI(520, 18, 170, 34, "Puerto: ...", color(48, 54, 70));
-    btnConectar = new BotonUI(700, 18, 115, 34, "Conectar", color(46, 125, 91));
-    btnSimulacion = new BotonUI(825, 18, 130, 34, "Simulación (S)", color(92, 74, 145));
-    btnHistEeprom = new BotonUI(965, 18, 135, 34, "EEPROM -> .txt", color(64, 72, 92));
+    btnPuerto = new BotonUI(620, 18, 195, 34, "Puerto: ...", color(48, 54, 70));
+    btnConectar = new BotonUI(825, 18, 130, 34, "Conectar", color(46, 125, 91));
+    btnSimulacion = new BotonUI(965, 18, 135, 34, "Simulación (S)", color(92, 74, 145));
 
     btnTempMenos = new BotonUI(52, 412, 42, 32, "-0.5", color(60, 66, 84));
     btnTempMas = new BotonUI(205, 412, 42, 32, "+0.5", color(60, 66, 84));
@@ -128,8 +126,6 @@ class CavaUI {
       alternarConexionSerial();
     } else if (btnSimulacion.contiene(mx, my)) {
       logica.alternarSimulacion();
-    } else if (btnHistEeprom.contiene(mx, my)) {
-      logica.solicitarHistorialEeprom();
     } else if (btnTempMenos.contiene(mx, my)) {
       logica.ajustarLimitesEditables(-0.5f, 0.0f);
     } else if (btnTempMas.contiene(mx, my)) {
@@ -173,7 +169,6 @@ class CavaUI {
     btnPuerto.dibujar();
     btnConectar.dibujar();
     btnSimulacion.dibujar();
-    btnHistEeprom.dibujar();
   }
 
   /**
@@ -448,7 +443,7 @@ class CavaUI {
 
     fill(120, 130, 150);
     textAlign(RIGHT, CENTER);
-    text("Archivos data/: *.csv y historial_alarmas_eeprom.txt", width - 24, height - 20);
+    text("Archivos data/: lecturas_cava.csv y alarmas_cava.csv (append)", width - 24, height - 20);
   }
 
   /**

@@ -52,7 +52,7 @@ proyectocava/
   - `ESTADO_ALARMA`: LED externo y de placa alternan rápidamente + buzzer intermitente.
   - `ESTADO_ERROR_SENSOR`: ambos LEDs parpadean en sincronía (tras 3 fallos consecutivos del `DHT11`).
 
-> Los pines están centralizados en `arduino/cava/src/CavaLib/CavaTypes.h` (con soporte alternativo para Arduino Uno/Nano en el bloque `#else`). Ver el detalle completo en `instrucciones_cableado_y_subida.txt`.
+> Los pines del módulo ESP32 están centralizados en `arduino/cava/src/CavaLib/CavaTypes.h`. Ver el detalle completo en `instrucciones_cableado_y_subida.txt`.
 
 ## Protocolo Serial Bidireccional (`9600 bps`)
 
@@ -60,14 +60,12 @@ proyectocava/
 - `DATA,<temp>,<hum>,<estado>,<motivoAlarma>,<tempMax>,<humMax>`
 - `EVENT,<codigo>,<detalle>` (ej. `BOOT`, `STATE`, `ALARM_ON`, `ALARM_OFF`, `SENSOR_ERR`, `ACK`, `TREND`)
 - `ACK,LIMITS,<tempMax>,<humMax>`
-- `HIST,<secuencia>,<temp>,<hum>,<motivo>`
 - `PONG`
 
-### Processing → ESP32 / Arduino
+### Processing → ESP32
 - `SET_LIMITS,<tempMax>,<humMax>` — Actualiza los límites de alarma y los guarda en `EEPROM`.
 - `ACK_ALARM` — Silencia el buzzer manteniendo la indicación visual en LEDs y OLED.
 - `GET_STATUS` — Solicita la última lectura y límites vigentes.
-- `GET_HIST` — Recupera el registro circular de alarmas guardado en `EEPROM`.
 - `PING` — Verifica conectividad (`PONG`).
 
 ## Máquina de Estados (FSM)
@@ -77,8 +75,8 @@ proyectocava/
 
 ## Persistencia de Datos (Modo Append)
 
-- **Processing:** guarda cada lectura en `processing/cava/data/lecturas_cava.csv` y cada evento de alarma en `processing/cava/data/alarmas_cava.csv` en modo `append` (UTF-8), recuperando el historial previo al iniciar la aplicación. El botón **EEPROM -> .txt** solicita las alarmas persistidas en la EEPROM del ESP32 (`GET_HIST`) y las exporta a `processing/cava/data/historial_alarmas_eeprom.txt`.
-- **ESP32:** persiste los límites de alarma y un historial circular de las últimas 16 alarmas en la `EEPROM` emulada en flash (`EEPROM.begin(512)` + `EEPROM.commit()`).
+- **Processing:** guarda cada lectura en `processing/cava/data/lecturas_cava.csv` y cada evento de alarma en `processing/cava/data/alarmas_cava.csv` en modo `append` (UTF-8), recuperando el historial previo al iniciar la aplicación.
+- **ESP32:** persiste los límites de alarma y la última alarma registrada en la `EEPROM` emulada en flash (`EEPROM.begin(128)` + `EEPROM.commit()`).
 
 ## Compilación y Ejecución
 

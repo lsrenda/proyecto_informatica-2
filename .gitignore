@@ -3,6 +3,8 @@
 *.hex
 *.elf
 *.bin
+*.autosave
+.~lock.*
 build/
 .DS_Store
 

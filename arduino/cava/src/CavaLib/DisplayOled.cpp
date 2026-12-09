@@ -26,6 +26,7 @@ bool DisplayOled::inicializar(uint8_t pinSda, uint8_t pinScl, uint8_t direccionI
     }
 
     _disponible = true;
+    _display.setRotation(2);  // Invierte la pantalla 180° respecto a la orientación base
     _display.cp437(true);
     _display.clearDisplay();
     _display.setTextWrap(false);

@@ -40,10 +40,10 @@ class BotonUI {
   }
 
   /**
-   * Dibuja el botón con efecto hover.
+   * Dibuja el botón con efecto hover usando coordenadas virtuales escaladas.
    */
-  void dibujar() {
-    boolean hover = contiene(mouseX, mouseY);
+  void dibujar(float vmx, float vmy) {
+    boolean hover = contiene(vmx, vmy);
     fill(hover ? lerpColor(fondo, color(255), 0.15f) : fondo);
     stroke(255, 45);
     strokeWeight(1);
@@ -57,9 +57,11 @@ class BotonUI {
 }
 
 /**
- * Controlador visual de la aplicación de monitoreo de cava.
+ * Controlador visual adaptable de la aplicación de monitoreo de cava.
  */
 class CavaUI {
+  private static final float BASE_W = 1120.0f;
+  private static final float BASE_H = 720.0f;
   private final CavaLogic logica;
 
   // Botones de la barra superior y controles
@@ -99,48 +101,73 @@ class CavaUI {
   }
 
   /**
-   * Renderiza toda la pantalla en cada frame.
+   * Calcula la escala uniforme para ajustar el diseño base (1120x720) a la ventana actual.
+   */
+  private float escalaActual() {
+    return max(0.25f, min(width / BASE_W, height / BASE_H));
+  }
+
+  /**
+   * Renderiza toda la pantalla en cada frame adaptándose al tamaño actual de la ventana.
    * @param puertoActual Nombre del puerto serie seleccionado actualmente.
    * @param conectado true si la conexión serie está abierta.
    */
   void dibujar(String puertoActual, boolean conectado) {
     background(18, 20, 28);
 
-    dibujarBarraSuperior(puertoActual, conectado);
+    float escala = escalaActual();
+    float offX = (width - BASE_W * escala) * 0.5f;
+    float offY = (height - BASE_H * escala) * 0.5f;
+    float vmx = (mouseX - offX) / escala;
+    float vmy = (mouseY - offY) / escala;
+
+    pushMatrix();
+    translate(offX, offY);
+    scale(escala);
+
+    dibujarBarraSuperior(puertoActual, conectado, vmx, vmy);
     dibujarTarjetasMedicion();
-    dibujarPanelLimites();
+    dibujarPanelLimites(vmx, vmy);
     dibujarGraficoHistorico();
     dibujarPanelAlarmas();
     dibujarBarraEstadoInferior();
+
+    popMatrix();
   }
 
   /**
-   * Procesa los clics del usuario sobre los botones.
+   * Procesa los clics del usuario convirtiendo coordenadas reales de ventana a coordenadas base.
    * @param mx Coordenada X del clic.
    * @param my Coordenada Y del clic.
    */
   void manejarClick(float mx, float my) {
-    if (btnPuerto.contiene(mx, my)) {
+    float escala = escalaActual();
+    float offX = (width - BASE_W * escala) * 0.5f;
+    float offY = (height - BASE_H * escala) * 0.5f;
+    float vmx = (mx - offX) / escala;
+    float vmy = (my - offY) / escala;
+
+    if (btnPuerto.contiene(vmx, vmy)) {
       siguientePuerto();
-    } else if (btnConectar.contiene(mx, my)) {
+    } else if (btnConectar.contiene(vmx, vmy)) {
       alternarConexionSerial();
-    } else if (btnSimulacion.contiene(mx, my)) {
+    } else if (btnSimulacion.contiene(vmx, vmy)) {
       logica.alternarSimulacion();
-    } else if (btnTempMenos.contiene(mx, my)) {
+    } else if (btnTempMenos.contiene(vmx, vmy)) {
       logica.ajustarLimitesEditables(-0.5f, 0.0f);
-    } else if (btnTempMas.contiene(mx, my)) {
+    } else if (btnTempMas.contiene(vmx, vmy)) {
       logica.ajustarLimitesEditables(0.5f, 0.0f);
-    } else if (btnHumMenos.contiene(mx, my)) {
+    } else if (btnHumMenos.contiene(vmx, vmy)) {
       logica.ajustarLimitesEditables(0.0f, -1.0f);
-    } else if (btnHumMas.contiene(mx, my)) {
+    } else if (btnHumMas.contiene(vmx, vmy)) {
       logica.ajustarLimitesEditables(0.0f, 1.0f);
-    } else if (btnPresetCava.contiene(mx, my)) {
+    } else if (btnPresetCava.contiene(vmx, vmy)) {
       logica.aplicarPresetLimites(16.0f, 70.0f);
-    } else if (btnPresetPrueba.contiene(mx, my)) {
+    } else if (btnPresetPrueba.contiene(vmx, vmy)) {
       logica.aplicarPresetLimites(35.0f, 75.0f);
-    } else if (btnEnviarLimites.contiene(mx, my)) {
+    } else if (btnEnviarLimites.contiene(vmx, vmy)) {
       logica.enviarLimitesAlArduino();
-    } else if (btnSilenciar.contiene(mx, my)) {
+    } else if (btnSilenciar.contiene(vmx, vmy)) {
       logica.silenciarAlarma();
     }
   }
@@ -148,10 +175,10 @@ class CavaUI {
   /**
    * Dibuja la barra superior con título, estados de FSM y botones de conexión.
    */
-  private void dibujarBarraSuperior(String puertoActual, boolean conectado) {
+  private void dibujarBarraSuperior(String puertoActual, boolean conectado, float vmx, float vmy) {
     fill(28, 31, 43);
     noStroke();
-    rect(0, 0, width, 70);
+    rect(0, 0, BASE_W, 70);
 
     fill(240);
     textAlign(LEFT, CENTER);
@@ -166,9 +193,9 @@ class CavaUI {
     btnConectar.texto = conectado ? "Desconectar" : "Conectar";
     btnConectar.fondo = conectado ? color(168, 56, 66) : color(46, 125, 91);
 
-    btnPuerto.dibujar();
-    btnConectar.dibujar();
-    btnSimulacion.dibujar();
+    btnPuerto.dibujar(vmx, vmy);
+    btnConectar.dibujar(vmx, vmy);
+    btnSimulacion.dibujar(vmx, vmy);
   }
 
   /**
@@ -203,11 +230,11 @@ class CavaUI {
       boolean pulso = (millis() / 400) % 2 == 0;
       fill(pulso ? color(175, 36, 48) : color(132, 28, 38));
       stroke(255, 120, 120);
-      rect(314, 90, width - 338, 42, 10);
+      rect(314, 90, BASE_W - 338, 42, 10);
       fill(255);
       textAlign(CENTER, CENTER);
       textSize(15);
-      text("ALARMA ACTIVA: " + logica.getMotivoActual().getDescripcion().toUpperCase(), 314 + (width - 338) / 2.0f, 111);
+      text("ALARMA ACTIVA: " + logica.getMotivoActual().getDescripcion().toUpperCase(), 314 + (BASE_W - 338) / 2.0f, 111);
     }
   }
 
@@ -245,7 +272,7 @@ class CavaUI {
   /**
    * Dibuja el panel izquierdo para ajustar y enviar límites de alarma al ESP32.
    */
-  private void dibujarPanelLimites() {
+  private void dibujarPanelLimites(float vmx, float vmy) {
     fill(30, 34, 46);
     stroke(55, 62, 82);
     strokeWeight(1);
@@ -263,14 +290,14 @@ class CavaUI {
     text(nf(edit.tempMax, 1, 1) + " °C", 150, 428);
     text(nf(edit.humMax, 1, 1) + " %", 150, 478);
 
-    btnTempMenos.dibujar();
-    btnTempMas.dibujar();
-    btnHumMenos.dibujar();
-    btnHumMas.dibujar();
-    btnPresetCava.dibujar();
-    btnPresetPrueba.dibujar();
-    btnEnviarLimites.dibujar();
-    btnSilenciar.dibujar();
+    btnTempMenos.dibujar(vmx, vmy);
+    btnTempMas.dibujar(vmx, vmy);
+    btnHumMenos.dibujar(vmx, vmy);
+    btnHumMas.dibujar(vmx, vmy);
+    btnPresetCava.dibujar(vmx, vmy);
+    btnPresetPrueba.dibujar(vmx, vmy);
+    btnEnviarLimites.dibujar(vmx, vmy);
+    btnSilenciar.dibujar(vmx, vmy);
   }
 
   /**
@@ -279,7 +306,7 @@ class CavaUI {
   private void dibujarGraficoHistorico() {
     float gx = 314;
     float gy = logica.isAlarmaVisualActiva() ? 144 : 90;
-    float gw = width - 338;
+    float gw = BASE_W - 338;
     float gh = logica.isAlarmaVisualActiva() ? 276 : 330;
 
     fill(26, 30, 42);
@@ -373,7 +400,7 @@ class CavaUI {
   private void dibujarPanelAlarmas() {
     float ax = 314;
     float ay = 434;
-    float aw = width - 338;
+    float aw = BASE_W - 338;
     float ah = 224;
 
     fill(30, 34, 46);
@@ -434,16 +461,16 @@ class CavaUI {
   private void dibujarBarraEstadoInferior() {
     fill(22, 24, 34);
     noStroke();
-    rect(0, height - 40, width, 40);
+    rect(0, BASE_H - 40, BASE_W, 40);
 
     fill(170, 180, 200);
     textAlign(LEFT, CENTER);
     textSize(12);
-    text("Estado: " + logica.getUltimoMensajeSistema(), 24, height - 20);
+    text("Estado: " + logica.getUltimoMensajeSistema(), 24, BASE_H - 20);
 
     fill(120, 130, 150);
     textAlign(RIGHT, CENTER);
-    text("Archivos data/: lecturas_cava.csv y alarmas_cava.csv (append)", width - 24, height - 20);
+    text("Archivos data/: lecturas_cava.csv y alarmas_cava.csv (append)", BASE_W - 24, BASE_H - 20);
   }
 
   /**

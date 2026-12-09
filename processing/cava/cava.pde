@@ -40,10 +40,12 @@ class AdaptadorSerialProcessing implements ICanalSerialCava {
 }
 
 /**
- * Configura el tamaño inicial de la ventana.
+ * Configura un tamaño inicial compacto adaptado a la pantalla del sistema.
  */
 void settings() {
-  size(1120, 720);
+  int anchoInicial = min(920, max(640, int(displayWidth * 0.80f)));
+  int altoInicial = min(590, max(420, int(displayHeight * 0.80f)));
+  size(anchoInicial, altoInicial);
 }
 
 /**
@@ -51,6 +53,7 @@ void settings() {
  */
 void setup() {
   surface.setTitle("Proyecto Cava - Monitor de Temperatura y Humedad");
+  surface.setResizable(true);
   textFont(createFont("SansSerif", 14));
 
   almacenamiento = new CavaStorage(new File(sketchPath("data")));

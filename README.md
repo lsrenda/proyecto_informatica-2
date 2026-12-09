@@ -71,7 +71,7 @@ proyectocava/
 ## Máquina de Estados (FSM)
 
 - **ESP32 (`EstadoSistema`):** `ESTADO_INICIO` → `ESTADO_MONITOREO` ⇄ `ESTADO_ALARMA` / `ESTADO_ERROR_SENSOR`
-- **Processing (`EstadoApp`):** `DESCONECTADO`, `MONITOREANDO`, `ALARMA_ACTIVA`, `ERROR_SENSOR`, `MODO_SIMULACION` (permite probar la interfaz y los archivos CSV sin placa conectada presionando `S`).
+- **Processing (`EstadoApp`):** `DESCONECTADO`, `MONITOREANDO`, `ALARMA_ACTIVA`, `ERROR_SENSOR`.
 
 ## Persistencia de Datos (Modo Append)
 
@@ -91,7 +91,7 @@ arduino-cli compile --fqbn esp32:esp32:esp32 --output-dir build/esp32 arduino/ca
    ```bash
    processing cli --sketch="$PWD/processing/cava" --run
    ```
-2. Seleccionar el puerto serie (`/dev/ttyUSB0` o `/dev/ttyACM0`) con el botón **Puerto** y presionar **Conectar** (o presionar **Simulación (S)** para probar sin hardware).
+2. Seleccionar el puerto serie (`/dev/ttyUSB0` o `/dev/ttyACM0`) con el botón **Puerto** y presionar **Conectar**.
 
 ## Requisitos de la cátedra cubiertos
 

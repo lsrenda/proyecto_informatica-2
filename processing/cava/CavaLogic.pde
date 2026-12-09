@@ -35,13 +35,11 @@ class CavaLogic {
   private boolean pendienteSincronizarLimites;
   private String ultimoMensajeSistema;
   private String ultimaTendencia;
-  private long ultimoTimestampSimMs;
-  private double faseSimulacion;
 
   /**
    * Inicializa la lógica recuperando los historiales previos en listas enlazadas.
-   * @param almacenamiento Implementación de persistencia en disco (append y TXT).
-   * @param canalSerial Adaptador de comunicación serie hacia el ESP32 / Arduino.
+   * @param almacenamiento Implementación de persistencia en disco (modo append).
+   * @param canalSerial Adaptador de comunicación serie hacia el ESP32.
    */
   CavaLogic(
     IAlmacenamientoCava almacenamiento,
@@ -60,8 +58,6 @@ class CavaLogic {
     this.pendienteSincronizarLimites = false;
     this.ultimoMensajeSistema = "Listo. Historial recuperado (" + lecturas.tamano() + " lecturas, " + alarmas.tamano() + " alarmas).";
     this.ultimaTendencia = "Tendencia térmica: esperando >= 4 muestras";
-    this.ultimoTimestampSimMs = 0;
-    this.faseSimulacion = 0.0;
 
     LecturaCava ultima = lecturas.obtenerUltimo();
     if (ultima != null) {
@@ -90,38 +86,7 @@ class CavaLogic {
   }
 
   /**
-   * Activa o desactiva el modo de simulación local cuando no hay placa conectada.
-   */
-  public void alternarSimulacion() {
-    if (estadoApp == EstadoApp.MODO_SIMULACION) {
-      estadoApp = canalSerial.estaConectado()
-        ? EstadoApp.MONITOREANDO
-        : EstadoApp.DESCONECTADO;
-      motivoActual = MotivoAlarma.NINGUNA;
-      ultimoMensajeSistema = "Modo simulación desactivado.";
-    } else {
-      estadoApp = EstadoApp.MODO_SIMULACION;
-      ultimoTimestampSimMs = System.currentTimeMillis();
-      ultimoMensajeSistema = "Modo simulación activo (generando muestras cada 2s).";
-    }
-  }
-
-  /**
-   * Actualiza la simulación periódica si la aplicación está en MODO_SIMULACION.
-   * @param ahoraMs Tiempo actual del sistema en milisegundos.
-   */
-  public void actualizar(long ahoraMs) {
-    if (estadoApp != EstadoApp.MODO_SIMULACION) {
-      return;
-    }
-    if ((ahoraMs - ultimoTimestampSimMs) >= 2000L) {
-      ultimoTimestampSimMs = ahoraMs;
-      generarMuestraSimulada();
-    }
-  }
-
-  /**
-   * Procesa una línea recibida desde el ESP32 / Arduino por el puerto serie.
+   * Procesa una línea recibida desde el ESP32 por el puerto serie.
    * @param lineaRaw Cadena recibida terminada en salto de línea.
    */
   public void procesarTramaSerial(String lineaRaw) {
@@ -167,7 +132,7 @@ class CavaLogic {
   }
 
   /**
-   * Envía los límites editables al ESP32 / Arduino (o los aplica en simulación).
+   * Envía los límites editables al ESP32.
    */
   public void enviarLimitesAlArduino() {
     if (canalSerial.estaConectado()) {
@@ -179,24 +144,20 @@ class CavaLogic {
       );
       canalSerial.enviarLinea(cmd);
       ultimoMensajeSistema = "Límites enviados al ESP32: " + limitesEditables.tempMax + "°C / " + limitesEditables.humMax + "%";
-    } else if (estadoApp == EstadoApp.MODO_SIMULACION) {
-      limites.tempMax = limitesEditables.tempMax;
-      limites.humMax = limitesEditables.humMax;
-      ultimoMensajeSistema = "Límites aplicados en simulación: " + limites.tempMax + "°C / " + limites.humMax + "%";
     } else {
-      ultimoMensajeSistema = "Conectá el ESP32 o activá Simulación para aplicar límites.";
+      ultimoMensajeSistema = "Conectá el ESP32 para aplicar límites.";
     }
   }
 
   /**
-   * Envía comando para silenciar el buzzer de alarma en el ESP32 / Arduino.
+   * Envía comando para silenciar el buzzer de alarma en el ESP32.
    */
   public void silenciarAlarma() {
     if (canalSerial.estaConectado()) {
       canalSerial.enviarLinea("ACK_ALARM");
       ultimoMensajeSistema = "Solicitud para silenciar alarma enviada al ESP32.";
-    } else if (estadoApp == EstadoApp.MODO_SIMULACION) {
-      ultimoMensajeSistema = "Alarma reconocida en modo simulación.";
+    } else {
+      ultimoMensajeSistema = "Puerto serie desconectado.";
     }
   }
 
@@ -239,7 +200,7 @@ class CavaLogic {
         limitesEditables.humMax = hMax;
         pendienteSincronizarLimites = false;
       }
-      registrarMuestra(temp, hum, estArd, motivo, "ESP32");
+      registrarMuestra(temp, hum, estArd, motivo);
     } catch (NumberFormatException ignored) {
       // Ignorar trama corrupta.
     }
@@ -294,40 +255,13 @@ class CavaLogic {
   }
 
   /**
-   * Genera una lectura simulada cuando la aplicación está en MODO_SIMULACION.
-   */
-  private void generarMuestraSimulada() {
-    faseSimulacion += 0.35;
-    float temp = Math.round((24.5f + 12.0f * (float)Math.sin(faseSimulacion)) * 10.0f) / 10.0f;
-    float hum = Math.round((66.0f + 12.0f * (float)Math.cos(faseSimulacion * 0.7)) * 10.0f) / 10.0f;
-
-    boolean sobreT = temp > limites.tempMax;
-    boolean sobreH = hum > limites.humMax;
-    MotivoAlarma motivo = MotivoAlarma.NINGUNA;
-    if (sobreT && sobreH) {
-      motivo = MotivoAlarma.AMBAS;
-    } else if (sobreT) {
-      motivo = MotivoAlarma.TEMP_ALTA;
-    } else if (sobreH) {
-      motivo = MotivoAlarma.HUM_ALTA;
-    }
-
-    EstadoArduino estSim = (motivo == MotivoAlarma.NINGUNA)
-      ? EstadoArduino.MONITOREO
-      : EstadoArduino.ALARMA;
-
-    registrarMuestra(temp, hum, estSim, motivo, "SIMULACION");
-  }
-
-  /**
    * Registra una muestra en la lista enlazada y en archivo CSV, evaluando transición de alarma.
    */
   private void registrarMuestra(
     float temp,
     float hum,
     EstadoArduino estArd,
-    MotivoAlarma motivo,
-    String origen
+    MotivoAlarma motivo
   ) {
     String ahora = formatoFecha.format(new Date());
     this.temperaturaActual = temp;
@@ -338,14 +272,12 @@ class CavaLogic {
     boolean esNuevaAlarma = (motivo != MotivoAlarma.NINGUNA) && (motivo != this.motivoActual);
     this.motivoActual = motivo;
 
-    if (estadoApp != EstadoApp.MODO_SIMULACION) {
-      if (estArd == EstadoArduino.ERROR_SENSOR) {
-        estadoApp = EstadoApp.ERROR_SENSOR;
-      } else if (motivo != MotivoAlarma.NINGUNA) {
-        estadoApp = EstadoApp.ALARMA_ACTIVA;
-      } else {
-        estadoApp = EstadoApp.MONITOREANDO;
-      }
+    if (estArd == EstadoArduino.ERROR_SENSOR) {
+      estadoApp = EstadoApp.ERROR_SENSOR;
+    } else if (motivo != MotivoAlarma.NINGUNA) {
+      estadoApp = EstadoApp.ALARMA_ACTIVA;
+    } else {
+      estadoApp = EstadoApp.MONITOREANDO;
     }
 
     LecturaCava lectura = new LecturaCava(ahora, temp, hum, estArd, motivo);
@@ -354,7 +286,7 @@ class CavaLogic {
 
     if (esNuevaAlarma) {
       AlarmaCava alarma = new AlarmaCava(
-        ahora, temp, hum, limites.tempMax, limites.humMax, motivo, origen
+        ahora, temp, hum, limites.tempMax, limites.humMax, motivo, "ESP32"
       );
       alarmas.agregarAcotado(alarma, MAX_ALARMAS_MEMORIA);
       almacenamiento.guardarAlarma(alarma);

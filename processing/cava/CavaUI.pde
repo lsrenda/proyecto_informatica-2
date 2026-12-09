@@ -67,7 +67,6 @@ class CavaUI {
   // Botones de la barra superior y controles
   private final BotonUI btnPuerto;
   private final BotonUI btnConectar;
-  private final BotonUI btnSimulacion;
 
   private final BotonUI btnTempMenos;
   private final BotonUI btnTempMas;
@@ -85,9 +84,8 @@ class CavaUI {
   CavaUI(CavaLogic logica) {
     this.logica = logica;
 
-    btnPuerto = new BotonUI(620, 18, 195, 34, "Puerto: ...", color(48, 54, 70));
-    btnConectar = new BotonUI(825, 18, 130, 34, "Conectar", color(46, 125, 91));
-    btnSimulacion = new BotonUI(965, 18, 135, 34, "Simulación (S)", color(92, 74, 145));
+    btnPuerto = new BotonUI(755, 18, 200, 34, "Puerto: ...", color(48, 54, 70));
+    btnConectar = new BotonUI(965, 18, 135, 34, "Conectar", color(46, 125, 91));
 
     btnTempMenos = new BotonUI(52, 412, 42, 32, "-0.5", color(60, 66, 84));
     btnTempMas = new BotonUI(205, 412, 42, 32, "+0.5", color(60, 66, 84));
@@ -151,8 +149,6 @@ class CavaUI {
       siguientePuerto();
     } else if (btnConectar.contiene(vmx, vmy)) {
       alternarConexionSerial();
-    } else if (btnSimulacion.contiene(vmx, vmy)) {
-      logica.alternarSimulacion();
     } else if (btnTempMenos.contiene(vmx, vmy)) {
       logica.ajustarLimitesEditables(-0.5f, 0.0f);
     } else if (btnTempMas.contiene(vmx, vmy)) {
@@ -195,7 +191,6 @@ class CavaUI {
 
     btnPuerto.dibujar(vmx, vmy);
     btnConectar.dibujar(vmx, vmy);
-    btnSimulacion.dibujar(vmx, vmy);
   }
 
   /**
@@ -362,7 +357,7 @@ class CavaUI {
       fill(140, 150, 170);
       textAlign(CENTER, CENTER);
       textSize(13);
-      text("Esperando lecturas (conectá el ESP32 o presioná 'S' para simular)...", px + pw / 2.0f, py + ph / 2.0f);
+      text("Esperando lecturas del ESP32 (seleccioná Puerto y presioná Conectar)...", px + pw / 2.0f, py + ph / 2.0f);
       return;
     }
 

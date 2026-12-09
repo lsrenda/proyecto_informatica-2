@@ -43,8 +43,8 @@ class AdaptadorSerialProcessing implements ICanalSerialCava {
  * Configura un tamaño inicial compacto adaptado a la pantalla del sistema.
  */
 void settings() {
-  int anchoInicial = min(920, max(640, int(displayWidth * 0.80f)));
-  int altoInicial = min(590, max(420, int(displayHeight * 0.80f)));
+  int anchoInicial = min(780, max(520, int(displayWidth * 0.65f)));
+  int altoInicial = min(500, max(340, int(displayHeight * 0.65f)));
   size(anchoInicial, altoInicial);
 }
 
@@ -67,7 +67,6 @@ void setup() {
  * Bucle de actualización y renderizado de la interfaz gráfica.
  */
 void draw() {
-  logica.actualizar(millis());
   String puertoActual = (puertosDisponibles.length > 0) ? puertosDisponibles[indicePuerto] : "Sin puertos";
   ui.dibujar(puertoActual, puertoSerie != null);
 }
@@ -91,12 +90,10 @@ void mousePressed() {
 }
 
 /**
- * Atajos de teclado útiles para pruebas rápidas ('S' simulación, 'R' refrescar puertos, 'P' ping).
+ * Atajos de teclado útiles ('R' refrescar puertos, 'P' ping).
  */
 void keyPressed() {
-  if (key == 's' || key == 'S') {
-    logica.alternarSimulacion();
-  } else if (key == 'r' || key == 'R') {
+  if (key == 'r' || key == 'R') {
     refrescarPuertos();
   } else if (key == 'p' || key == 'P') {
     logica.verificarConexion();

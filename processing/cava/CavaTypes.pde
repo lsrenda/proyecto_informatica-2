@@ -171,8 +171,7 @@ enum EstadoApp {
   DESCONECTADO("DESCONECTADO"),
   MONITOREANDO("MONITOREANDO"),
   ALARMA_ACTIVA("ALARMA ACTIVA"),
-  ERROR_SENSOR("ERROR SENSOR"),
-  MODO_SIMULACION("SIMULACIÓN");
+  ERROR_SENSOR("ERROR SENSOR");
 
   private final String etiqueta;
 
@@ -308,7 +307,7 @@ class LimitesCava {
 }
 
 /**
- * Registro individual de una lectura ambiental recibida o simulada.
+ * Registro individual de una lectura ambiental recibida del ESP32.
  */
 class LecturaCava {
   public final String fechaHora;

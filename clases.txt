@@ -58,7 +58,7 @@ C) CavaStorage (CavaStorage.pde)
 
 D) CavaLogic (CavaLogic.pde)
 - Implementa la máquina de estados de la aplicación, decodificación de tramas serie,
-  sincronización de límites, modo simulación y contenedores ListaEnlazada<T>.
+  sincronización de límites y contenedores ListaEnlazada<T>.
 
 E) CavaUI y BotonUI (CavaUI.pde)
 - Interfaz gráfica con tarjetas de temperatura y humedad, gráfico histórico, tendencia
